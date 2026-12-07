@@ -26,3 +26,13 @@ dont-load-kernel-libipsec-plugin-by-default.patch
 0026-ikev2-Prevent-use-after-free-during-collision-after-.patch
 0027-eap-ttls-peap-Return-auth-cfg-with-details-on-TLS-an.patch
 0028-ikev2-Properly-reject-CREATE_CHILD_SA-requests-on-un.patch
+0029-asn1-Reject-prefixes-of-known-OIDs.patch
+0030-ha-message-Increase-size-field-for-identity-attribut.patch
+0031-Enforce-limits-for-RSA-public-key-parameters.patch
+0032-ikev2-Reject-INFORMATIONAL-requests-on-unestablished.patch
+0033-ikev1-Make-sure-half-open-timeout-also-destroys-SAs-.patch
+0034-auth-cfg-wrapper-Use-whitelist-when-fetching-certs-v.patch
+0035-pt-tls-Enforce-message-length-limit-and-check-alloca.patch
+0036-ike-Don-t-accept-CRLs-sent-by-the-peer-anymore-by-de.patch
+0037-ikev2-Avoid-leaking-password-hash-when-peer-doesn-t-.patch
+0038-ikev1-Ignore-unprotected-notifies-unless-they-are-er.patch

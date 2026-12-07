@@ -1,3 +1,31 @@
+strongswan (6.0.1-6+deb13u9) trixie-security; urgency=medium
+
+  * d/patches: ikev1: Ignore unprotected notifies unless they are errors
+    during initiation (CVE-2026-132821)
+
+ -- Yves-Alexis Perez <corsac@debian.org>  Mon, 07 Dec 2026 20:58:00 +0100
+
+strongswan (6.0.1-6+deb13u8) trixie-security; urgency=medium
+
+  * d/patches: Reject asn.1 prefixes of known OIDs (CVE-2026-132820)
+  * d/patches: ha-message: Increase size field for identity attributes
+    (CVE-2026-132819)
+  * d/patches: Enforce limits for RSA public key parameters (CVE-2026-132818)
+  * d/patches: ikev2: Reject INFORMATIONAL requests on unestablished IKE_SAs
+    (CVE-2026-132817)
+  * d/patches: ikev1: Make sure half-open timeout also destroys SAs created
+    from fragment (CVE-2026-132816)
+  * d/patches: auth-cfg-wrapper: Use whitelist when fetching certs via hash
+    and URL (CVE-2026-132815)
+  * d/patches: pt-tls: Enforce message length limit and check allocation when
+    reading (CVE-2026-132813)
+  * d/patches: ike: Don't accept CRLs sent by the peer anymore by default
+    (CVE-2026-132812)
+  * d/patches: ikev2: Avoid leaking password (hash) when peer doesn't send
+    AUTH payload (CVE-2026-132811)
+
+ -- Yves-Alexis Perez <corsac@debian.org>  Wed, 02 Dec 2026 13:16:44 +0100
+
 strongswan (6.0.1-6+deb13u7) trixie-security; urgency=medium
 
   * d/patches: add fix for undefined memory access when verifying PKCS#7
