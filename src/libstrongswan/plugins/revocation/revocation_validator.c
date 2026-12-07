@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2015-2018 Tobias Brunner
+ * Copyright (C) 2015-2026 Tobias Brunner
  * Copyright (C) 2010 Martin Willi
  * Copyright (C) 2009-2022 Andreas Steffen
  *
@@ -23,16 +23,12 @@
 #include <utils/debug.h>
 #include <credentials/certificates/x509.h>
 #include <credentials/certificates/crl.h>
-#include <credentials/certificates/ocsp_request.h>
 #include <credentials/certificates/ocsp_response.h>
 #include <credentials/sets/ocsp_response_wrapper.h>
 #include <selectors/traffic_selector.h>
 #include <threading/spinlock.h>
 
-/**
- * Default timeout in seconds when fetching OCSP/CRL.
- */
-#define DEFAULT_TIMEOUT 10
+#include "revocation_fetcher.h"
 
 typedef struct private_revocation_validator_t private_revocation_validator_t;
 
@@ -47,6 +43,11 @@ struct private_revocation_validator_t {
 	revocation_validator_t public;
 
 	/**
+	 * Fetch helper for CRL/OCSP.
+	 */
+	revocation_fetcher_t *fetcher;
+
+	/**
 	 * Enable OCSP validation
 	 */
 	bool enable_ocsp;
@@ -57,88 +58,53 @@ struct private_revocation_validator_t {
 	bool enable_crl;
 
 	/**
-	 * Timeout in seconds when fetching
-	 */
-	u_int timeout;
-
-	/**
 	 * Lock to access flags
 	 */
 	spinlock_t *lock;
 };
 
 /**
- * Do an OCSP request
+ * State of the current validation.
  */
-static certificate_t *fetch_ocsp(char *url, certificate_t *subject,
-								 certificate_t *issuer, u_int timeout)
+typedef struct {
+
+	/**
+	 * Current verdict for the certificate.
+	 */
+	cert_validation_t valid;
+
+	/**
+	 * Verdict of the base CRL when checking delta CRLs against it.  Use
+	 * VALIDATION_SKIPPED if no delta/base CRL is involved.
+	 */
+	cert_validation_t base_valid;
+
+	/**
+	 * Whether the verdict is based on stale CRL/OCSP information.
+	 */
+	bool stale;
+
+} validation_state_t;
+
+/**
+ * Create/initialize a validation state
+ */
+static inline validation_state_t init_state(cert_validation_t valid, bool stale)
 {
-	certificate_t *request, *response;
-	ocsp_request_t *ocsp_request;
-	ocsp_response_t *ocsp_response;
-	chunk_t send, receive = chunk_empty;
+	return (validation_state_t){ valid, VALIDATION_SKIPPED, stale };
+}
 
-	/* TODO: requestor name, signature */
-	request = lib->creds->create(lib->creds,
-						CRED_CERTIFICATE, CERT_X509_OCSP_REQUEST,
-						BUILD_CA_CERT, issuer,
-						BUILD_CERT, subject, BUILD_END);
-	if (!request)
-	{
-		DBG1(DBG_CFG, "generating ocsp request failed");
-		return NULL;
-	}
-
-	if (!request->get_encoding(request, CERT_ASN1_DER, &send))
-	{
-		DBG1(DBG_CFG, "encoding ocsp request failed");
-		request->destroy(request);
-		return NULL;
-	}
-
-	DBG1(DBG_CFG, "  requesting ocsp status from '%s' ...", url);
-	if (lib->fetcher->fetch(lib->fetcher, url, &receive,
-							FETCH_REQUEST_DATA, send,
-							FETCH_REQUEST_TYPE, "application/ocsp-request",
-							FETCH_TIMEOUT, timeout,
-							FETCH_END) != SUCCESS)
-	{
-		DBG1(DBG_CFG, "ocsp request to %s failed", url);
-		request->destroy(request);
-		chunk_free(&receive);
-		chunk_free(&send);
-		return NULL;
-	}
-	chunk_free(&send);
-
-	response = lib->creds->create(lib->creds,
-								  CRED_CERTIFICATE, CERT_X509_OCSP_RESPONSE,
-								  BUILD_BLOB_ASN1_DER, receive, BUILD_END);
-	chunk_free(&receive);
-	if (!response)
-	{
-		DBG1(DBG_CFG, "parsing ocsp response failed");
-		request->destroy(request);
-		return NULL;
-	}
-	ocsp_response = (ocsp_response_t*)response;
-	if (ocsp_response->get_ocsp_status(ocsp_response) != OCSP_SUCCESSFUL)
-	{
-		response->destroy(response);
-		request->destroy(request);
-		return NULL;
-	}
-	ocsp_request = (ocsp_request_t*)request;
-	if (ocsp_response->get_nonce(ocsp_response).len &&
-		!chunk_equals_const(ocsp_request->get_nonce(ocsp_request),
-							ocsp_response->get_nonce(ocsp_response)))
-	{
-		DBG1(DBG_CFG, "nonce in ocsp response doesn't match");
-		request->destroy(request);
-		return NULL;
-	}
-	request->destroy(request);
-	return response;
+/**
+ * Check if we have reached a final validation state (i.e. no further CRLs or
+ * OCSP responses have to be fetched).  However, unless the certificate is
+ * revoked, all local CRLs/OCSP responses have to be checked to avoid that the
+ * latest result is not overshadowed by a still valid cached CRL/OCSP response.
+ */
+static bool is_state_final(validation_state_t *state)
+{
+	return state->valid == VALIDATION_REVOKED ||
+			(!state->stale && (state->valid == VALIDATION_GOOD ||
+				state->valid == VALIDATION_ON_HOLD));
 }
 
 /**
@@ -250,33 +216,23 @@ static bool verify_ocsp(ocsp_response_t *response, certificate_t *ca,
  */
 static certificate_t *get_better_ocsp(certificate_t *cand, certificate_t *best,
 									  x509_t *subject, x509_t *issuer,
-									  cert_validation_t *valid, bool cached)
+									  validation_state_t *state, bool cached)
 {
 	ocsp_response_t *response;
 	time_t revocation, this_update, next_update, valid_until;
+	cert_validation_t status;
 	crl_reason_t reason;
-	bool revoked = FALSE;
 
 	response = (ocsp_response_t*)cand;
 
-	/* check ocsp signature */
-	if (!verify_ocsp(response, &issuer->interface, cached))
-	{
-		cand->destroy(cand);
-		return best;
-	}
-	/* check if response contains our certificate */
-	switch (response->get_status(response, subject, issuer, &revocation, &reason,
-								 &this_update, &next_update))
+	/* check if response contains our certificate before checking signature */
+	status = response->get_status(response, subject, issuer, &revocation,
+								  &reason, &this_update, &next_update);
+	switch (status)
 	{
 		case VALIDATION_REVOKED:
-			/* subject has been revoked by a valid OCSP response */
-			DBG1(DBG_CFG, "certificate was revoked on %T, reason: %N",
-						  &revocation, TRUE, crl_reason_names, reason);
-			revoked = TRUE;
-			break;
 		case VALIDATION_GOOD:
-			/* results in either good or stale */
+			/* handle these only after comparing the time */
 			break;
 		default:
 		case VALIDATION_FAILED:
@@ -290,36 +246,52 @@ static certificate_t *get_better_ocsp(certificate_t *cand, certificate_t *best,
 			return best;
 	}
 
-	/* select the better of the two responses */
-	if (best == NULL || certificate_is_newer(cand, best))
+	/* check ocsp signature */
+	if (!verify_ocsp(response, &issuer->interface, cached))
 	{
-		DESTROY_IF(best);
-		best = cand;
-		if (best->get_validity(best, NULL, NULL, &valid_until))
-		{
-			DBG1(DBG_CFG, "  ocsp response is valid: until %T",
-							 &valid_until, FALSE);
-			*valid = VALIDATION_GOOD;
-			if (!cached)
-			{	/* cache non-stale only, stale certs get refetched */
-				lib->credmgr->cache_cert(lib->credmgr, best);
-			}
-		}
-		else
-		{
-			DBG1(DBG_CFG, "  ocsp response is stale: since %T",
-							 &valid_until, FALSE);
-			*valid = VALIDATION_STALE;
+		cand->destroy(cand);
+		return best;
+	}
+
+	/* dismiss result if we found a newer response covering our certificate */
+	if (best && !certificate_is_newer(cand, best))
+	{
+		cand->destroy(cand);
+		return best;
+	}
+
+	DESTROY_IF(best);
+	best = cand;
+	if (best->get_validity(best, NULL, NULL, &valid_until))
+	{
+		DBG1(DBG_CFG, "  ocsp response is valid: until %T",
+						 &valid_until, FALSE);
+		*state = init_state(VALIDATION_GOOD, FALSE);
+		if (!cached)
+		{	/* cache non-stale only, stale certs get refetched */
+			lib->credmgr->cache_cert(lib->credmgr, best);
 		}
 	}
 	else
 	{
-		*valid = VALIDATION_STALE;
-		cand->destroy(cand);
+		DBG1(DBG_CFG, "  ocsp response is stale: since %T",
+						 &valid_until, FALSE);
+		*state = init_state(VALIDATION_STALE, TRUE);
 	}
-	if (revoked)
-	{	/* revoked always counts, even if stale */
-		*valid = VALIDATION_REVOKED;
+
+	/* revoked always counts, even if the response is stale */
+	if (status == VALIDATION_REVOKED)
+	{
+		DBG1(DBG_CFG, "certificate was revoked on %T, reason: %N",
+					  &revocation, TRUE, crl_reason_names, reason);
+		if (reason == CRL_REASON_CERTIFICATE_HOLD)
+		{
+			state->valid = VALIDATION_ON_HOLD;
+		}
+		else
+		{
+			state->valid = VALIDATION_REVOKED;
+		}
 	}
 	return best;
 }
@@ -327,12 +299,12 @@ static certificate_t *get_better_ocsp(certificate_t *cand, certificate_t *best,
 /**
  * validate a x509 certificate using OCSP
  */
-static cert_validation_t check_ocsp(x509_t *subject, x509_t *issuer,
-									auth_cfg_t *auth, u_int timeout,
-									certificate_t **response)
+static cert_validation_t check_ocsp(private_revocation_validator_t *this,
+									x509_t *subject, x509_t *issuer,
+									auth_cfg_t *auth, certificate_t **response)
 {
 	enumerator_t *enumerator;
-	cert_validation_t valid = VALIDATION_SKIPPED;
+	validation_state_t state = init_state(VALIDATION_SKIPPED, FALSE);
 	certificate_t *best = NULL, *current;
 	identification_t *keyid = NULL;
 	public_key_t *public;
@@ -345,14 +317,17 @@ static cert_validation_t check_ocsp(x509_t *subject, x509_t *issuer,
 	while (enumerator->enumerate(enumerator, &current))
 	{
 		current->get_ref(current);
-		best = get_better_ocsp(current, best, subject, issuer, &valid, TRUE);
-		if (best && valid != VALIDATION_STALE)
-		{
-			DBG1(DBG_CFG, "  using cached ocsp response");
+		best = get_better_ocsp(current, best, subject, issuer, &state, TRUE);
+		if (best && state.valid == VALIDATION_REVOKED)
+		{	/* revoked certificates can't get unrevoked */
 			break;
 		}
 	}
 	enumerator->destroy(enumerator);
+	if (best && is_state_final(&state))
+	{
+		DBG1(DBG_CFG, "  using cached ocsp response");
+	}
 
 	/* derive the authorityKeyIdentifier from the issuer's public key */
 	current = &issuer->interface;
@@ -362,19 +337,20 @@ static cert_validation_t check_ocsp(x509_t *subject, x509_t *issuer,
 		keyid = identification_create_from_encoding(ID_KEY_ID, chunk);
 	}
 	/** fetch from configured OCSP responder URLs */
-	if (keyid && valid != VALIDATION_GOOD && valid != VALIDATION_REVOKED)
+	if (keyid && !is_state_final(&state))
 	{
 		enumerator = lib->credmgr->create_cdp_enumerator(lib->credmgr,
 											CERT_X509_OCSP_RESPONSE, keyid);
 		while (enumerator->enumerate(enumerator, &uri))
 		{
-			current = fetch_ocsp(uri, &subject->interface, &issuer->interface,
-								 timeout);
+			current = this->fetcher->fetch_ocsp(this->fetcher, uri,
+												&subject->interface,
+												&issuer->interface);
 			if (current)
 			{
 				best = get_better_ocsp(current, best, subject, issuer,
-									   &valid, FALSE);
-				if (best && valid != VALIDATION_STALE)
+									   &state, FALSE);
+				if (best == current && is_state_final(&state))
 				{
 					break;
 				}
@@ -386,18 +362,19 @@ static cert_validation_t check_ocsp(x509_t *subject, x509_t *issuer,
 	DESTROY_IF(keyid);
 
 	/* fallback to URL fetching from subject certificate's URIs */
-	if (valid != VALIDATION_GOOD && valid != VALIDATION_REVOKED)
+	if (!is_state_final(&state))
 	{
 		enumerator = subject->create_ocsp_uri_enumerator(subject);
 		while (enumerator->enumerate(enumerator, &uri))
 		{
-			current = fetch_ocsp(uri, &subject->interface, &issuer->interface,
-								 timeout);
+			current = this->fetcher->fetch_ocsp(this->fetcher, uri,
+												&subject->interface,
+												&issuer->interface);
 			if (current)
 			{
 				best = get_better_ocsp(current, best, subject, issuer,
-									   &valid, FALSE);
-				if (best && valid != VALIDATION_STALE)
+									   &state, FALSE);
+				if (best == current && is_state_final(&state))
 				{
 					break;
 				}
@@ -406,12 +383,12 @@ static cert_validation_t check_ocsp(x509_t *subject, x509_t *issuer,
 		enumerator->destroy(enumerator);
 	}
 	/* an uri was found, but no result. switch validation state to failed */
-	if (valid == VALIDATION_SKIPPED && uri)
+	if (state.valid == VALIDATION_SKIPPED && uri)
 	{
-		valid = VALIDATION_FAILED;
+		state.valid = VALIDATION_FAILED;
 	}
-	auth->add(auth, AUTH_RULE_OCSP_VALIDATION, valid);
-	if (valid == VALIDATION_GOOD)
+	auth->add(auth, AUTH_RULE_OCSP_VALIDATION, state.valid);
+	if (state.valid == VALIDATION_GOOD)
 	{	/* successful OCSP check fulfills also CRL constraint */
 		auth->add(auth, AUTH_RULE_CRL_VALIDATION, VALIDATION_GOOD);
 	}
@@ -424,35 +401,7 @@ static cert_validation_t check_ocsp(x509_t *subject, x509_t *issuer,
 	{
 		DESTROY_IF(best);
 	}
-	return valid;
-}
-
-/**
- * fetch a CRL from an URL
- */
-static certificate_t* fetch_crl(char *url, u_int timeout)
-{
-	certificate_t *crl;
-	chunk_t chunk = chunk_empty;
-
-	DBG1(DBG_CFG, "  fetching crl from '%s' ...", url);
-	if (lib->fetcher->fetch(lib->fetcher, url, &chunk,
-							FETCH_TIMEOUT, timeout,
-							FETCH_END) != SUCCESS)
-	{
-		DBG1(DBG_CFG, "crl fetching failed");
-		chunk_free(&chunk);
-		return NULL;
-	}
-	crl = lib->creds->create(lib->creds, CRED_CERTIFICATE, CERT_X509_CRL,
-							 BUILD_BLOB_PEM, chunk, BUILD_END);
-	chunk_free(&chunk);
-	if (!crl)
-	{
-		DBG1(DBG_CFG, "crl fetched successfully but parsing failed");
-		return NULL;
-	}
-	return crl;
+	return state.valid;
 }
 
 /**
@@ -524,7 +473,7 @@ static bool is_crl_not_valid_yet(certificate_t *crl, time_t now)
  * Get the better of two CRLs, and check for usable CRL info
  */
 static certificate_t *get_better_crl(certificate_t *cand, certificate_t *best,
-					x509_t *subject, cert_validation_t *valid,
+					x509_t *subject, validation_state_t *state,
 					bool cache, crl_t *base)
 {
 	enumerator_t *enumerator;
@@ -564,6 +513,11 @@ static certificate_t *get_better_crl(certificate_t *cand, certificate_t *best,
 		cand->destroy(cand);
 		return best;
 	}
+	if (best && !crl_is_newer(crl, (crl_t*)best))
+	{
+		cand->destroy(cand);
+		return best;
+	}
 
 	subject_serial = subject->get_serial(subject);
 	enumerator = crl->create_enumerator(crl);
@@ -571,18 +525,31 @@ static certificate_t *get_better_crl(certificate_t *cand, certificate_t *best,
 	{
 		if (chunk_equals(subject_serial, serial))
 		{
-			if (reason != CRL_REASON_CERTIFICATE_HOLD)
+			state->stale = !is_crl_valid(cand, now, cache);
+
+			if (base &&
+				reason == CRL_REASON_REMOVE_FROM_CRL)
 			{
-				*valid = VALIDATION_REVOKED;
+				state->valid = state->stale ? VALIDATION_STALE : VALIDATION_GOOD;
+				DBG1(DBG_CFG, "certificate was removed from CRL on %T",
+					 &revocation, TRUE);
 			}
 			else
 			{
-				/* if the cert is on hold, a newer CRL might not contain it */
-				*valid = VALIDATION_ON_HOLD;
+				/* revocation is always valid even if stale */
+				if (reason != CRL_REASON_CERTIFICATE_HOLD)
+				{
+					state->valid = VALIDATION_REVOKED;
+				}
+				else
+				{
+					/* if the cert is on hold, a newer delta CRL may mark it as
+					 * removed again or a full CRL might not list it at all */
+					state->valid = VALIDATION_ON_HOLD;
+				}
+				DBG1(DBG_CFG, "certificate was revoked on %T, reason: %N",
+					 &revocation, TRUE, crl_reason_names, reason);
 			}
-			is_crl_valid(cand, now, cache);
-			DBG1(DBG_CFG, "certificate was revoked on %T, reason: %N",
-				 &revocation, TRUE, crl_reason_names, reason);
 			enumerator->destroy(enumerator);
 			DESTROY_IF(best);
 			return cand;
@@ -590,36 +557,31 @@ static certificate_t *get_better_crl(certificate_t *cand, certificate_t *best,
 	}
 	enumerator->destroy(enumerator);
 
-	/* select the better of the two CRLs */
-	if (best == NULL || crl_is_newer(crl, (crl_t*)best))
+	/* a newer full CRL that no longer lists an on-hold certificate ends that
+	 * status, however, a delta CRL that doesn't explicitly list it does not,
+	 * so the base CRL's status still applies */
+	state->stale = !is_crl_valid(cand, now, cache);
+	if (!base || state->base_valid != VALIDATION_ON_HOLD)
 	{
-		DESTROY_IF(best);
-		best = cand;
-		if (is_crl_valid(best, now, cache))
-		{
-			*valid = VALIDATION_GOOD;
-		}
-		else
-		{
-			*valid = VALIDATION_STALE;
-		}
+		state->valid = state->stale ? VALIDATION_STALE : VALIDATION_GOOD;
 	}
 	else
 	{
-		*valid = VALIDATION_STALE;
-		cand->destroy(cand);
+		state->valid = VALIDATION_ON_HOLD;
 	}
-	return best;
+	DESTROY_IF(best);
+	return cand;
 }
 
 /**
- * Find or fetch a certificate for a given crlIssuer
+ * Find or fetch a CRL for a given subject/issuer, the validation state and
+ * best CRL are updated accordingly
  */
-static cert_validation_t find_crl(x509_t *subject, identification_t *issuer,
-								  crl_t *base, certificate_t **best,
-								  bool *uri_found, u_int timeout)
+static void find_crl(private_revocation_validator_t *this, x509_t *subject,
+					 identification_t *issuer, crl_t *base,
+					 validation_state_t *state, certificate_t **best,
+					 bool *uri_found)
 {
-	cert_validation_t valid = VALIDATION_SKIPPED;
 	enumerator_t *enumerator;
 	certificate_t *current;
 	char *uri;
@@ -630,24 +592,27 @@ static cert_validation_t find_crl(x509_t *subject, identification_t *issuer,
 	while (enumerator->enumerate(enumerator, &current))
 	{
 		current->get_ref(current);
-		*best = get_better_crl(current, *best, subject, &valid, FALSE, base);
-		if (*best && valid != VALIDATION_STALE)
-		{
-			DBG1(DBG_CFG, "  using cached crl");
+		*best = get_better_crl(current, *best, subject, state, FALSE, base);
+		if (*best && state->valid == VALIDATION_REVOKED)
+		{	/* revoked certificates can't get unrevoked */
 			break;
 		}
 	}
 	enumerator->destroy(enumerator);
+	if (*best && is_state_final(state))
+	{
+		DBG1(DBG_CFG, "  using cached crl");
+	}
 
 	/* fallback to fetching crls from credential sets cdps */
-	if (!base && valid != VALIDATION_GOOD && valid != VALIDATION_REVOKED)
+	if (!base && !is_state_final(state))
 	{
 		enumerator = lib->credmgr->create_cdp_enumerator(lib->credmgr,
 														 CERT_X509_CRL, issuer);
 		while (enumerator->enumerate(enumerator, &uri))
 		{
 			*uri_found = TRUE;
-			current = fetch_crl(uri, timeout);
+			current = this->fetcher->fetch_crl(this->fetcher, uri);
 			if (current)
 			{
 				if (!current->has_issuer(current, issuer))
@@ -657,9 +622,9 @@ static cert_validation_t find_crl(x509_t *subject, identification_t *issuer,
 					current->destroy(current);
 					continue;
 				}
-				*best = get_better_crl(current, *best, subject,
-									   &valid, TRUE, base);
-				if (*best && valid != VALIDATION_STALE)
+				*best = get_better_crl(current, *best, subject, state,
+									   TRUE, base);
+				if (*best == current && is_state_final(state))
 				{
 					break;
 				}
@@ -667,7 +632,6 @@ static cert_validation_t find_crl(x509_t *subject, identification_t *issuer,
 		}
 		enumerator->destroy(enumerator);
 	}
-	return valid;
 }
 
 /**
@@ -698,11 +662,11 @@ static bool check_issuer(certificate_t *crl, x509_t *issuer, x509_cdp_t *cdp)
 /**
  * Look for a delta CRL for a given base CRL
  */
-static cert_validation_t check_delta_crl(x509_t *subject, x509_t *issuer,
-									crl_t *base, cert_validation_t base_valid,
-									u_int timeout)
+static cert_validation_t check_delta_crl(private_revocation_validator_t *this,
+									x509_t *subject, x509_t *issuer,
+									crl_t *base, cert_validation_t base_valid)
 {
-	cert_validation_t valid = VALIDATION_SKIPPED;
+	validation_state_t state = { VALIDATION_SKIPPED, base_valid, FALSE };
 	certificate_t *best = NULL, *current;
 	certificate_t *cissuer DBG_UNUSED = (certificate_t*)issuer;
 	enumerator_t *enumerator;
@@ -716,28 +680,28 @@ static cert_validation_t check_delta_crl(x509_t *subject, x509_t *issuer,
 	if (chunk.len)
 	{
 		id = identification_create_from_encoding(ID_KEY_ID, chunk);
-		valid = find_crl(subject, id, base, &best, &uri, timeout);
+		find_crl(this, subject, id, base, &state, &best, &uri);
 		id->destroy(id);
 	}
 
 	/* find delta CRL by CRLIssuer */
 	enumerator = subject->create_crl_uri_enumerator(subject);
-	while (valid != VALIDATION_GOOD && valid != VALIDATION_REVOKED &&
+	while (state.valid != VALIDATION_REVOKED &&
 		   enumerator->enumerate(enumerator, &cdp))
 	{
 		if (cdp->issuer)
 		{
-			valid = find_crl(subject, cdp->issuer, base, &best, &uri, timeout);
+			find_crl(this, subject, cdp->issuer, base, &state, &best, &uri);
 		}
 	}
 	enumerator->destroy(enumerator);
 
 	/* fetch from URIs found in Freshest CRL extension */
 	enumerator = base->create_delta_crl_uri_enumerator(base);
-	while (valid != VALIDATION_GOOD && valid != VALIDATION_REVOKED &&
+	while (!is_state_final(&state) &&
 		   enumerator->enumerate(enumerator, &cdp))
 	{
-		current = fetch_crl(cdp->uri, timeout);
+		current = this->fetcher->fetch_crl(this->fetcher, cdp->uri);
 		if (current)
 		{
 			if (!check_issuer(current, issuer, cdp))
@@ -749,8 +713,8 @@ static cert_validation_t check_delta_crl(x509_t *subject, x509_t *issuer,
 				current->destroy(current);
 				continue;
 			}
-			best = get_better_crl(current, best, subject, &valid, TRUE, base);
-			if (best && valid != VALIDATION_STALE)
+			best = get_better_crl(current, best, subject, &state, TRUE, base);
+			if (best == current && is_state_final(&state))
 			{
 				break;
 			}
@@ -761,7 +725,7 @@ static cert_validation_t check_delta_crl(x509_t *subject, x509_t *issuer,
 	if (best)
 	{
 		best->destroy(best);
-		return valid;
+		return state.valid;
 	}
 	return base_valid;
 }
@@ -769,10 +733,11 @@ static cert_validation_t check_delta_crl(x509_t *subject, x509_t *issuer,
 /**
  * validate a x509 certificate using CRL
  */
-static cert_validation_t check_crl(x509_t *subject, x509_t *issuer,
-								   auth_cfg_t *auth, u_int timeout)
+static cert_validation_t check_crl(private_revocation_validator_t *this,
+								   x509_t *subject, x509_t *issuer,
+								   auth_cfg_t *auth)
 {
-	cert_validation_t valid = VALIDATION_SKIPPED;
+	validation_state_t state = init_state(VALIDATION_SKIPPED, FALSE);
 	certificate_t *best = NULL, *cissuer DBG_UNUSED = (certificate_t*)issuer;
 	identification_t *id;
 	x509_cdp_t *cdp;
@@ -786,31 +751,31 @@ static cert_validation_t check_crl(x509_t *subject, x509_t *issuer,
 	if (chunk.len)
 	{
 		id = identification_create_from_encoding(ID_KEY_ID, chunk);
-		valid = find_crl(subject, id, NULL, &best, &uri_found, timeout);
+		find_crl(this, subject, id, NULL, &state, &best, &uri_found);
 		id->destroy(id);
 	}
 
 	/* find a cached CRL or fetch via configured CDP via CRLIssuer */
 	enumerator = subject->create_crl_uri_enumerator(subject);
-	while (valid != VALIDATION_GOOD && valid != VALIDATION_REVOKED &&
+	while (state.valid != VALIDATION_REVOKED &&
 		   enumerator->enumerate(enumerator, &cdp))
 	{
 		if (cdp->issuer)
 		{
-			valid = find_crl(subject, cdp->issuer, NULL, &best, &uri_found,
-							 timeout);
+			find_crl(this, subject, cdp->issuer, NULL, &state, &best,
+					 &uri_found);
 		}
 	}
 	enumerator->destroy(enumerator);
 
 	/* fallback to fetching CRLs from CDPs found in subjects certificate */
-	if (valid != VALIDATION_GOOD && valid != VALIDATION_REVOKED)
+	if (!is_state_final(&state))
 	{
 		enumerator = subject->create_crl_uri_enumerator(subject);
 		while (enumerator->enumerate(enumerator, &cdp))
 		{
 			uri_found = TRUE;
-			current = fetch_crl(cdp->uri, timeout);
+			current = this->fetcher->fetch_crl(this->fetcher, cdp->uri);
 			if (current)
 			{
 				if (!check_issuer(current, issuer, cdp))
@@ -822,9 +787,9 @@ static cert_validation_t check_crl(x509_t *subject, x509_t *issuer,
 					current->destroy(current);
 					continue;
 				}
-				best = get_better_crl(current, best, subject, &valid,
+				best = get_better_crl(current, best, subject, &state,
 									  TRUE, NULL);
-				if (best && valid != VALIDATION_STALE)
+				if (best == current && is_state_final(&state))
 				{
 					break;
 				}
@@ -834,17 +799,19 @@ static cert_validation_t check_crl(x509_t *subject, x509_t *issuer,
 	}
 
 	/* look for delta CRLs */
-	if (best && (valid == VALIDATION_GOOD || valid == VALIDATION_STALE))
+	if (best && (state.valid == VALIDATION_GOOD ||
+		state.valid == VALIDATION_STALE || state.valid == VALIDATION_ON_HOLD))
 	{
-		valid = check_delta_crl(subject, issuer, (crl_t*)best, valid, timeout);
+		state.valid = check_delta_crl(this, subject, issuer, (crl_t*)best,
+									  state.valid);
 	}
 
 	/* an uri was found, but no result. switch validation state to failed */
-	if (valid == VALIDATION_SKIPPED && uri_found)
+	if (state.valid == VALIDATION_SKIPPED && uri_found)
 	{
-		valid = VALIDATION_FAILED;
+		state.valid = VALIDATION_FAILED;
 	}
-	if (valid == VALIDATION_SKIPPED)
+	if (state.valid == VALIDATION_SKIPPED)
 	{	/* if we skipped CRL validation, we use the result of OCSP for
 		 * constraint checking */
 		auth->add(auth, AUTH_RULE_CRL_VALIDATION,
@@ -852,10 +819,10 @@ static cert_validation_t check_crl(x509_t *subject, x509_t *issuer,
 	}
 	else
 	{
-		auth->add(auth, AUTH_RULE_CRL_VALIDATION, valid);
+		auth->add(auth, AUTH_RULE_CRL_VALIDATION, state.valid);
 	}
 	DESTROY_IF(best);
-	return valid;
+	return state.valid;
 }
 
 METHOD(cert_validator_t, validate_online, bool,
@@ -863,12 +830,10 @@ METHOD(cert_validator_t, validate_online, bool,
 	certificate_t *issuer, u_int pathlen, bool anchor, auth_cfg_t *auth)
 {
 	bool enable_ocsp, enable_crl;
-	u_int timeout;
 
 	this->lock->lock(this->lock);
 	enable_ocsp = this->enable_ocsp;
 	enable_crl = this->enable_crl;
-	timeout = this->timeout;
 	this->lock->unlock(this->lock);
 
 	if ((enable_ocsp || enable_crl) &&
@@ -880,8 +845,8 @@ METHOD(cert_validator_t, validate_online, bool,
 
 		if (enable_ocsp)
 		{
-			switch (check_ocsp((x509_t*)subject, (x509_t*)issuer, auth, timeout,
-							   NULL))
+			switch (check_ocsp(this, (x509_t*)subject, (x509_t*)issuer,
+							   auth, NULL))
 			{
 				case VALIDATION_GOOD:
 					DBG1(DBG_CFG, "certificate status is good");
@@ -910,7 +875,7 @@ METHOD(cert_validator_t, validate_online, bool,
 
 		if (enable_crl)
 		{
-			switch (check_crl((x509_t*)subject, (x509_t*)issuer, auth, timeout))
+			switch (check_crl(this, (x509_t*)subject, (x509_t*)issuer, auth))
 			{
 				case VALIDATION_GOOD:
 					DBG1(DBG_CFG, "certificate status is good");
@@ -949,11 +914,9 @@ METHOD (cert_validator_t, ocsp, certificate_t *,
 	certificate_t *response = NULL;
 	auth_cfg_t *auth;
 	bool enable_ocsp;
-	u_int timeout;
 
 	this->lock->lock(this->lock);
 	enable_ocsp = this->enable_ocsp;
-	timeout = this->timeout;
 	this->lock->unlock(this->lock);
 
 	if (enable_ocsp &&
@@ -964,8 +927,8 @@ METHOD (cert_validator_t, ocsp, certificate_t *,
 			 subject->get_subject(subject));
 
 		auth = auth_cfg_create();
-		switch (check_ocsp((x509_t*)subject, (x509_t*)issuer, auth, timeout,
-						   &response))
+		switch (check_ocsp(this, (x509_t*)subject, (x509_t*)issuer,
+						   auth, &response))
 		{
 			case VALIDATION_GOOD:
 			case VALIDATION_ON_HOLD:
@@ -987,21 +950,18 @@ METHOD(revocation_validator_t, reload, void,
 	private_revocation_validator_t *this)
 {
 	bool enable_ocsp, enable_crl;
-	u_int timeout;
 
 	enable_ocsp = lib->settings->get_bool(lib->settings,
 						"%s.plugins.revocation.enable_ocsp", TRUE, lib->ns);
 	enable_crl = lib->settings->get_bool(lib->settings,
 						"%s.plugins.revocation.enable_crl", TRUE, lib->ns);
-	timeout = lib->settings->get_time(lib->settings,
-						"%s.plugins.revocation.timeout", DEFAULT_TIMEOUT,
-						lib->ns);
 
 	this->lock->lock(this->lock);
 	this->enable_ocsp = enable_ocsp;
 	this->enable_crl = enable_crl;
-	this->timeout = timeout;
 	this->lock->unlock(this->lock);
+
+	this->fetcher->reload_limits(this->fetcher);
 
 	if (!enable_ocsp)
 	{
@@ -1016,6 +976,7 @@ METHOD(revocation_validator_t, reload, void,
 METHOD(revocation_validator_t, destroy, void,
 	private_revocation_validator_t *this)
 {
+	this->fetcher->destroy(this->fetcher);
 	this->lock->destroy(this->lock);
 	free(this);
 }
@@ -1034,6 +995,7 @@ revocation_validator_t *revocation_validator_create()
 			.reload = _reload,
 			.destroy = _destroy,
 		},
+		.fetcher = revocation_fetcher_create(),
 		.lock = spinlock_create(),
 	);
 

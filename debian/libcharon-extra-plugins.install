@@ -13,7 +13,6 @@ usr/lib/ipsec/plugins/libstrongswan-error-notify.so
 usr/lib/ipsec/plugins/libstrongswan-forecast.so
 usr/lib/ipsec/plugins/libstrongswan-ha.so
 usr/lib/ipsec/plugins/libstrongswan-kernel-libipsec.so
-usr/lib/ipsec/plugins/libstrongswan-led.so
 usr/lib/ipsec/plugins/libstrongswan-lookip.so
 #usr/lib/ipsec/plugins/libstrongswan-medsrv.so
 #usr/lib/ipsec/plugins/libstrongswan-medcli.so
@@ -36,7 +35,6 @@ usr/share/strongswan/templates/config/plugins/error-notify.conf
 usr/share/strongswan/templates/config/plugins/forecast.conf
 usr/share/strongswan/templates/config/plugins/ha.conf
 usr/share/strongswan/templates/config/plugins/kernel-libipsec.conf
-usr/share/strongswan/templates/config/plugins/led.conf
 usr/share/strongswan/templates/config/plugins/lookip.conf
 #usr/share/strongswan/templates/config/plugins/medsrv.conf
 #usr/share/strongswan/templates/config/plugins/medcli.conf
@@ -46,6 +44,7 @@ usr/share/strongswan/templates/config/plugins/xauth-eap.conf
 usr/share/strongswan/templates/config/plugins/xauth-pam.conf
 usr/share/strongswan/templates/config/strongswan.d/tnc.conf
 etc/strongswan.d/tnc.conf
+# charon config files
 etc/strongswan.d/charon/addrblock.conf
 etc/strongswan.d/charon/certexpire.conf
 etc/strongswan.d/charon/eap-aka.conf
@@ -60,7 +59,6 @@ etc/strongswan.d/charon/error-notify.conf
 etc/strongswan.d/charon/forecast.conf
 etc/strongswan.d/charon/ha.conf
 etc/strongswan.d/charon/kernel-libipsec.conf
-etc/strongswan.d/charon/led.conf
 etc/strongswan.d/charon/lookip.conf
 #etc/strongswan.d/charon/medsrv.conf
 #etc/strongswan.d/charon/medcli.conf
@@ -68,7 +66,19 @@ etc/strongswan.d/charon/tnc-tnccs.conf
 etc/strongswan.d/charon/unity.conf
 etc/strongswan.d/charon/xauth-eap.conf
 etc/strongswan.d/charon/xauth-pam.conf
-debian/usr.lib.ipsec.lookip /etc/apparmor.d/
+# charon-nm
+etc/strongswan.d/charon-nm/eap-gtc.conf
+etc/strongswan.d/charon-nm/eap-identity.conf
+etc/strongswan.d/charon-nm/eap-md5.conf
+etc/strongswan.d/charon-nm/eap-tls.conf
+etc/strongswan.d/charon-nm/eap-ttls.conf
+# charon-cmd
+etc/strongswan.d/charon-cmd/eap-gtc.conf
+etc/strongswan.d/charon-cmd/eap-identity.conf
+etc/strongswan.d/charon-cmd/eap-md5.conf
+etc/strongswan.d/charon-cmd/eap-tls.conf
+etc/strongswan.d/charon-cmd/eap-ttls.conf
+etc/strongswan.d/charon-cmd/kernel-libipsec.conf
 # support libs
 #usr/lib/ipsec/libfast.so*
 usr/lib/ipsec/libipsec.so*

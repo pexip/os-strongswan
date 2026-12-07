@@ -97,7 +97,7 @@ METHOD(plugin_t, destroy, void,
 /*
  * see header file
  */
-plugin_t *xauth_pam_plugin_create()
+PLUGIN_DEFINE(xauth_pam)
 {
 	private_xauth_pam_plugin_t *this;
 
@@ -116,7 +116,7 @@ plugin_t *xauth_pam_plugin_create()
 				.destroy = _destroy,
 			},
 		},
-		.session = lib->settings->get_str(lib->settings,
+		.session = lib->settings->get_bool(lib->settings,
 						"%s.plugins.xauth-pam.session", FALSE, lib->ns),
 		.listener = xauth_pam_listener_create(),
 	);

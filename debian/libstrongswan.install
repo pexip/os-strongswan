@@ -1,5 +1,7 @@
 # libstrongswan plugins
 usr/lib/ipsec/libstrongswan.so*
+usr/lib/ipsec/plugins/libstrongswan-attr.so
+usr/lib/ipsec/plugins/libstrongswan-compsigs.so
 usr/lib/ipsec/plugins/libstrongswan-constraints.so
 usr/lib/ipsec/plugins/libstrongswan-dnskey.so
 usr/lib/ipsec/plugins/libstrongswan-drbg.so
@@ -11,9 +13,12 @@ usr/lib/ipsec/plugins/libstrongswan-pkcs7.so
 usr/lib/ipsec/plugins/libstrongswan-pkcs8.so
 usr/lib/ipsec/plugins/libstrongswan-pubkey.so
 usr/lib/ipsec/plugins/libstrongswan-random.so
+usr/lib/ipsec/plugins/libstrongswan-resolve.so
 usr/lib/ipsec/plugins/libstrongswan-revocation.so
 usr/lib/ipsec/plugins/libstrongswan-x509.so
 # config files
+usr/share/strongswan/templates/config/plugins/attr.conf
+usr/share/strongswan/templates/config/plugins/compsigs.conf
 usr/share/strongswan/templates/config/plugins/constraints.conf
 usr/share/strongswan/templates/config/plugins/dnskey.conf
 usr/share/strongswan/templates/config/plugins/drbg.conf
@@ -25,8 +30,12 @@ usr/share/strongswan/templates/config/plugins/pkcs7.conf
 usr/share/strongswan/templates/config/plugins/pkcs8.conf
 usr/share/strongswan/templates/config/plugins/pubkey.conf
 usr/share/strongswan/templates/config/plugins/random.conf
+usr/share/strongswan/templates/config/plugins/resolve.conf
 usr/share/strongswan/templates/config/plugins/revocation.conf
 usr/share/strongswan/templates/config/plugins/x509.conf
+# charon config files
+etc/strongswan.d/charon/attr.conf
+etc/strongswan.d/charon/compsigs.conf
 etc/strongswan.d/charon/constraints.conf
 etc/strongswan.d/charon/dnskey.conf
 etc/strongswan.d/charon/drbg.conf
@@ -38,15 +47,40 @@ etc/strongswan.d/charon/pkcs7.conf
 etc/strongswan.d/charon/pkcs8.conf
 etc/strongswan.d/charon/pubkey.conf
 etc/strongswan.d/charon/random.conf
+etc/strongswan.d/charon/resolve.conf
 etc/strongswan.d/charon/revocation.conf
 etc/strongswan.d/charon/x509.conf
-usr/lib/ipsec/plugins/libstrongswan-attr.so
-usr/lib/ipsec/plugins/libstrongswan-resolve.so
+# charon-cmd config files
+etc/strongswan.d/charon-cmd/compsigs.conf
+etc/strongswan.d/charon-cmd/constraints.conf
+etc/strongswan.d/charon-cmd/drbg.conf
+etc/strongswan.d/charon-cmd/nonce.conf
+etc/strongswan.d/charon-cmd/openssl.conf
+etc/strongswan.d/charon-cmd/pem.conf
+etc/strongswan.d/charon-cmd/pkcs1.conf
+etc/strongswan.d/charon-cmd/pkcs7.conf
+etc/strongswan.d/charon-cmd/pkcs8.conf
+etc/strongswan.d/charon-cmd/pubkey.conf
+etc/strongswan.d/charon-cmd/random.conf
+etc/strongswan.d/charon-cmd/resolve.conf
+etc/strongswan.d/charon-cmd/revocation.conf
+etc/strongswan.d/charon-cmd/x509.conf
+# charon-nm config files
+etc/strongswan.d/charon-nm/compsigs.conf
+etc/strongswan.d/charon-nm/constraints.conf
+etc/strongswan.d/charon-nm/drbg.conf
+etc/strongswan.d/charon-nm/nonce.conf
+etc/strongswan.d/charon-nm/openssl.conf
+etc/strongswan.d/charon-nm/pem.conf
+etc/strongswan.d/charon-nm/pkcs1.conf
+etc/strongswan.d/charon-nm/pkcs7.conf
+etc/strongswan.d/charon-nm/pkcs8.conf
+etc/strongswan.d/charon-nm/random.conf
+etc/strongswan.d/charon-nm/revocation.conf
+etc/strongswan.d/charon-nm/x509.conf
 # config files
-usr/share/strongswan/templates/config/strongswan.conf
-usr/share/strongswan/templates/config/plugins/attr.conf
-usr/share/strongswan/templates/config/plugins/resolve.conf
-etc/strongswan.d/charon/attr.conf
-etc/strongswan.d/charon/resolve.conf
 etc/strongswan.conf
+etc/strongswan.d/iptfs.conf
+usr/share/strongswan/templates/config/strongswan.conf
+usr/share/strongswan/templates/config/strongswan.d/iptfs.conf
 usr/share/man/man5/strongswan.conf.5

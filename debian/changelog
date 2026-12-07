@@ -1,103 +1,143 @@
-strongswan (6.0.1-6+deb13u9) trixie-security; urgency=medium
+strongswan (6.2.0-2) unstable; urgency=medium
 
-  * d/patches: ikev1: Ignore unprotected notifies unless they are errors
-    during initiation (CVE-2026-132821)
+  * fix charon-systemd and swanctl AppArmor profiles
 
- -- Yves-Alexis Perez <corsac@debian.org>  Mon, 07 Dec 2026 20:58:00 +0100
+ -- Yves-Alexis Perez <corsac@debian.org>  Mon, 07 Dec 2026 20:45:52 +0100
 
-strongswan (6.0.1-6+deb13u8) trixie-security; urgency=medium
+strongswan (6.2.0-1) unstable; urgency=medium
 
-  * d/patches: Reject asn.1 prefixes of known OIDs (CVE-2026-132820)
-  * d/patches: ha-message: Increase size field for identity attributes
+  [ Yves-Alexis Perez ]
+  * apparmor: handle new path for vici socket
+  * use /run/strongswan as piddir
+  * d/patch: make sure /run/strongswan exists
+  * d/p/ro.po added, thanks Remus-Gabriel Chelu (Closes: #1138254)
+  * d/patch: use systemd hardening to strongswan.service
+  * add NEWS entry about systemd hardening
+  * New upstream version 6.2.0, includes multiple security fixes
+    - ikev1: Ignore unprotected notifies unless they are errors during
+    initiation (CVE-2026-132821)
+    - Reject asn.1 prefixes of known OIDs (CVE-2026-132820)
+    - ha-message: Increase size field for identity attributes
     (CVE-2026-132819)
-  * d/patches: Enforce limits for RSA public key parameters (CVE-2026-132818)
-  * d/patches: ikev2: Reject INFORMATIONAL requests on unestablished IKE_SAs
+    - Enforce limits for RSA public key parameters (CVE-2026-132818)
+    - ikev2: Reject INFORMATIONAL requests on unestablished IKE_SAs
     (CVE-2026-132817)
-  * d/patches: ikev1: Make sure half-open timeout also destroys SAs created
-    from fragment (CVE-2026-132816)
-  * d/patches: auth-cfg-wrapper: Use whitelist when fetching certs via hash
-    and URL (CVE-2026-132815)
-  * d/patches: pt-tls: Enforce message length limit and check allocation when
-    reading (CVE-2026-132813)
-  * d/patches: ike: Don't accept CRLs sent by the peer anymore by default
+    - ikev1: Make sure half-open timeout also destroys SAs created from
+    fragment (CVE-2026-132816)
+    - auth-cfg-wrapper: Use whitelist when fetching certs via hash and URL
+    (CVE-2026-132815)
+    - pt-tls: Enforce message length limit and check allocation when reading
+    (CVE-2026-132813)
+    - ike: Don't accept CRLs sent by the peer anymore by default
     (CVE-2026-132812)
-  * d/patches: ikev2: Avoid leaking password (hash) when peer doesn't send
-    AUTH payload (CVE-2026-132811)
+    - ikev2: Avoid leaking password (hash) when peer doesn't send AUTH payload
+    (CVE-2026-132811)
+  * d/libstrongswan.install: ship compsigs plugin
+  * d/strongswan-pki.install: ship bundle and pkcs12 manpages
 
- -- Yves-Alexis Perez <corsac@debian.org>  Wed, 02 Dec 2026 13:16:44 +0100
+  [ Luca Boccassi ]
+  * Stop deleting system user on remove/purge
+  * Install and use sysusers.d config file
 
-strongswan (6.0.1-6+deb13u7) trixie-security; urgency=medium
+ -- Yves-Alexis Perez <corsac@debian.org>  Mon, 07 Dec 2026 20:23:14 +0100
 
-  * d/patches: add fix for undefined memory access when verifying PKCS#7
-    containers (CVE-2026-78123)
-  * d/patches: add patch to fix memory leaks after enumerating certificates in
-    PKCS#7 containers (CVE-2026-78124)
-  * d/patches: fix NULL-pointer dereference in EAP-AKA (CVE-2026-78126)
-  * d/patches: avoid memory leak in IKE message logging (CVE-2026-78127)
-  * d/patches: fix potential DoS by validating PKCS#5 parsed parameters
+strongswan (6.1.0-2) unstable; urgency=medium
+
+  * also disable padlock plugin (fix FTBFS on i386)
+  * d/NEWS: mentions disabled plugins
+  * d/rules: cleanup a little for removed plugins
+
+ -- Yves-Alexis Perez <corsac@debian.org>  Tue, 08 Sep 2026 07:51:17 +0200
+
+strongswan (6.1.0-1) unstable; urgency=medium
+
+  * New upstream version 6.1.0
+  * Includes multiple security fixes
+    - fix for undefined memory access when verifying PKCS#7 containers
+    (CVE-2026-78123)
+    - patch to fix memory leaks after enumerating certificates in PKCS#7
+    containers (CVE-2026-78124)
+    - fix NULL-pointer dereference in EAP-AKA (CVE-2026-78126)
+    - avoid memory leak in IKE message logging (CVE-2026-78127)
+    - fix potential DoS by validating PKCS#5 parsed parameters
     (CVE-2026-78129)
-  * d/patches: fix NULL-pointer dereference in x509 code (CVE-2026-78130)
-  * d/patches: fix memory leak when parsing x509 attribute certificates
+    - fix NULL-pointer dereference in x509 code (CVE-2026-78130)
+    - fix memory leak when parsing x509 attribute certificates
     (CVE-2026-78131)
-  * d/patches: fix infinite loop when parsing x509 attribute certificates
+    - fix infinite loop when parsing x509 attribute certificates
     (CVE-2026-78132)
-  * d/patches: fix use-after-free in IKEv2 rekeying (CVE-2026-78133)
-  * d/patches: fix several issues with binding identities to the IKE SA
+    - fix use-after-free in IKEv2 rekeying (CVE-2026-78133)
+    - fix several issues with binding identities to the IKE SA
     (CVE-2026-78134)
-  * d/patches: properly reject CREATE_CHILD_SA requests on unestablished
-    IKE_SA (CVE-2026-78135)
+    - properly reject CREATE_CHILD_SA requests on unestablished IKE_SA
+    (CVE-2026-78135)
+  * remove plugins obsoleted in 6.1.0
+  * document IKEv1 protocol as disabled
 
- -- Yves-Alexis Perez <corsac@debian.org>  Tue, 01 Sep 2026 13:29:28 +0200
+ -- Yves-Alexis Perez <corsac@debian.org>  Mon, 07 Sep 2026 21:31:11 +0200
 
-strongswan (6.0.1-6+deb13u6) trixie-security; urgency=medium
+strongswan (6.0.7-1) unstable; urgency=medium
 
-  * d/patches: add fix for double-free when cloning empty IDs (CVE-2026-47895)
+  * d/t/control: add dep on procps (Closes: #1136592)
+  * New upstream version 6.0.7
+    - Fix CVE-2026-47895, double-free when cloning empty IDs
 
- -- Yves-Alexis Perez <corsac@debian.org>  Wed, 27 May 2026 08:40:18 +0200
+ -- Yves-Alexis Perez <corsac@debian.org>  Mon, 08 Jun 2026 14:49:38 +0200
 
-strongswan (6.0.1-6+deb13u5) trixie-security; urgency=medium
+strongswan (6.0.6-1) unstable; urgency=medium
 
-  * d/patches: add fix for integer underflow in libsimaka when handling
-    EAP-SIM/AKA attributes (CVE-2026-35330)
-  * d/patches: add fix for integer underflow in libradius when handling RADIUS
-    attributes (CVE-2026-35333)
-  * d/patches: add fix for NULL-pointer dereference in libtls when handling
-    ECDH public values (CVE-2026-35332)
-  * d/patches: add fix for infinite loop in libtls when handling supported
-    versions TLS extension (CVE-2026-35328)
-  * d/patches: add fix for NULL-pointer dereference in libstrongswan (pkcs5)
-    and the pkcs7 plugin when processing padding in PKCS#7 (CVE-2026-35329)
-  * d/patches: add fix for acceptation of authentication certificates
-    violating name constraints (CVE-2026-35331)
-  * d/patches: add fix for possible NULL-pointer dereference in gmp plugin for
-    RSA decryption (CVE-2026-35334)
+  * New upstream version 6.0.6
+  * Includes multiple security fixes (closes: #1134897):
+    - fix for integer underflow in libsimaka when handling EAP-SIM/AKA
+    attributes (CVE-2026-35330)
+    - fix for integer underflow in libradius when handling RADIUS attributes
+    (CVE-2026-35333)
+    - fix for NULL-pointer dereference in libtls when handling ECDH public
+    values (CVE-2026-35332)
+    - fix for infinite loop in libtls when handling supported versions TLS
+    extension (CVE-2026-35328)
+    - fix for NULL-pointer dereference in libstrongswan (pkcs5) and the pkcs7
+    plugin when processing padding in PKCS#7 (CVE-2026-35329)
+    - fix for acceptation of authentication certificates violating name
+    constraints (CVE-2026-35331)
+    - fix for possible NULL-pointer dereference in gmp plugin for RSA
+    decryption (CVE-2026-35334)
 
- -- Yves-Alexis Perez <corsac@debian.org>  Thu, 09 Apr 2026 09:36:31 +0200
+ -- Yves-Alexis Perez <corsac@debian.org>  Sun, 26 Apr 2026 10:59:10 +0200
 
-strongswan (6.0.1-6+deb13u4) trixie-security; urgency=medium
+strongswan (6.0.5-1) unstable; urgency=medium
 
-  * d/patch: fix integer overflow in EAP-TTLS plugin (CVE-2026-25075)
+  * d/usr.sbin.swanctl: add setuid/setgid caps to swanctl apparmor profile
+  * d/rules: mark the plugins as in separate packages
+  * New upstream version 6.0.5
+    - Fix integer overflow in the EAP-TTLS plugin (CVE-2026-25075)
+  * add the new plugins config files for charon-{cmd,nm}
 
- -- Yves-Alexis Perez <corsac@debian.org>  Mon, 16 Mar 2026 17:38:31 +0100
+ -- Yves-Alexis Perez <corsac@debian.org>  Tue, 24 Mar 2026 10:28:49 +0100
 
-strongswan (6.0.1-6+deb13u3) trixie-security; urgency=medium
+strongswan (6.0.4-1) unstable; urgency=medium
 
-  * d/patches: add fix for unauthorized credentials access (CVE-2025-9615)
-    (Closes: #1122978)
+  * New upstream version 6.0.4 (Closes: #1122971)
+    - Fix CVE-2025-9615 in the network manager plugin (potential usage of
+    other users credentials).
 
- -- Yves-Alexis Perez <corsac@debian.org>  Mon, 15 Dec 2025 14:52:23 +0100
+ -- Yves-Alexis Perez <corsac@debian.org>  Mon, 15 Dec 2025 13:59:46 +0100
 
-strongswan (6.0.1-6+deb13u2) trixie-security; urgency=medium
+strongswan (6.0.3-1) unstable; urgency=medium
 
-  * d/patches: add fix for buffer overflow in EAP-MSCHAPv2 (CVE-2025-62291)
+  * New upstream version 6.0.3
+    - Fix for buffer overflow in EAP-MSCHAPv2 (CVE-2025-62291)
 
- -- Yves-Alexis Perez <corsac@debian.org>  Wed, 15 Oct 2025 12:09:29 +0200
+ -- Yves-Alexis Perez <corsac@debian.org>  Thu, 30 Oct 2025 18:15:57 +0100
 
-strongswan (6.0.1-6+deb13u1) trixie; urgency=medium
+strongswan (6.0.2-1) unstable; urgency=medium
 
-  * d/patches: add patches to fix OpenSSL 3.5.1 support (Closes: #1109942)
+  * New upstream version 6.0.2
+    - Fix support with OpenSSL 3.5.1+ (Closes: #1109942)
+  * install iptfs configuration in libstrongswan
+  * d/copyright updated with decopy
 
- -- Yves-Alexis Perez <corsac@debian.org>  Fri, 22 Aug 2025 09:58:42 +0200
+ -- Yves-Alexis Perez <corsac@debian.org>  Fri, 22 Aug 2025 10:45:05 +0200
 
 strongswan (6.0.1-6) unstable; urgency=medium
 

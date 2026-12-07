@@ -348,7 +348,7 @@ static u_int ipsec_sa_hash(ipsec_sa_t *sa)
 {
 	return chunk_hash_inc(sa->src->get_address(sa->src),
 						  chunk_hash_inc(sa->dst->get_address(sa->dst),
-						  chunk_hash(chunk_from_thing(sa->cfg))));
+						  ipsec_sa_cfg_hash(&sa->cfg)));
 }
 
 /**
@@ -1324,8 +1324,11 @@ static void process_acquire(private_kernel_pfkey_ipsec_t *this,
 							struct sadb_msg* msg)
 {
 	pfkey_msg_t response;
-	kernel_acquire_data_t data = {};
+	kernel_acquire_data_t data = {
+		.cpu = CPU_ID_MAX,
+	};
 	uint32_t index, reqid = 0;
+	uint8_t mode = 0;
 	policy_entry_t *policy;
 	policy_sa_t *sa;
 
@@ -1350,8 +1353,9 @@ static void process_acquire(private_kernel_pfkey_ipsec_t *this,
 	if (response.x_sa2)
 	{
 		reqid = response.x_sa2->sadb_x_sa2_reqid;
+		mode = response.x_sa2->sadb_x_sa2_mode;
 	}
-	else
+	else if (response.x_policy)
 	{
 		index = response.x_policy->sadb_x_policy_id;
 		this->mutex->lock(this->mutex);
@@ -1360,6 +1364,7 @@ static void process_acquire(private_kernel_pfkey_ipsec_t *this,
 			policy->used_by->get_first(policy->used_by, (void**)&sa) == SUCCESS)
 		{
 			reqid = sa->sa->cfg.reqid;
+			mode = sa->sa->cfg.mode;
 		}
 		else
 		{
@@ -1368,16 +1373,32 @@ static void process_acquire(private_kernel_pfkey_ipsec_t *this,
 		}
 		this->mutex->unlock(this->mutex);
 	}
+	else
+	{
+		DBG1(DBG_KNL, "received SADB_ACQUIRE is missing required information");
+		return;
+	}
 
 	if (reqid)
 	{
-		data.src = sadb_address2ts(response.src);
-		data.dst = sadb_address2ts(response.dst);
+		/* while we could pass the sequence number from the acquire in order
+		 * to use it in the SA install, we currently don't do that. the reason
+		 * is that the addresses we get here are the endpoints of the SA, not
+		 * information about the matched packet (except for the ports, according
+		 * to the RFC, although the Linux kernel doesn't do that). so these are
+		 * only useful in transport mode with wildcard policies. in tunnel mode,
+		 * where narrowing could occur and the sequence number would be
+		 * relevant, these TS are useless and might not even match the policy */
+		if (mode == IPSEC_MODE_TRANSPORT && response.src && response.dst)
+		{
+			data.src = sadb_address2ts(response.src);
+			data.dst = sadb_address2ts(response.dst);
+		}
 
 		charon->kernel->acquire(charon->kernel, reqid, &data);
 
-		data.src->destroy(data.src);
-		data.dst->destroy(data.dst);
+		DESTROY_IF(data.src);
+		DESTROY_IF(data.dst);
 	}
 }
 
@@ -1400,12 +1421,17 @@ static void process_expire(private_kernel_pfkey_ipsec_t *this,
 		DBG1(DBG_KNL, "parsing SADB_EXPIRE from kernel failed");
 		return;
 	}
+	if (!response.sa)
+	{
+		DBG1(DBG_KNL, "received SADB_EXPIRE is missing required information");
+		return;
+	}
 
 	protocol = satype2proto(msg->sadb_msg_satype);
 	spi = response.sa->sadb_sa_spi;
 	hard = response.lft_hard != NULL;
 
-	if (protocol == IPPROTO_ESP || protocol == IPPROTO_AH)
+	if ((protocol == IPPROTO_ESP || protocol == IPPROTO_AH) && response.dst)
 	{
 		dst = host_create_from_sockaddr((sockaddr_t*)(response.dst + 1));
 		if (dst)
@@ -1434,6 +1460,11 @@ static void process_migrate(private_kernel_pfkey_ipsec_t *this,
 	if (parse_pfkey_message(msg, &response) != SUCCESS)
 	{
 		DBG1(DBG_KNL, "parsing SADB_X_MIGRATE from kernel failed");
+		return;
+	}
+	if (!response.src || !response.dst || !response.x_policy)
+	{
+		DBG1(DBG_KNL, "received SADB_X_MIGRATE is missing required information");
 		return;
 	}
 	src_ts = sadb_address2ts(response.src);
@@ -1960,8 +1991,7 @@ METHOD(kernel_ipsec_t, add_sa, status_t,
 
 failed:
 	memwipe(&request, sizeof(request));
-	memwipe(out, len);
-	free(out);
+	memwipe_free(out, len);
 	return status;
 }
 
@@ -1976,7 +2006,7 @@ METHOD(kernel_ipsec_t, update_sa, status_t,
 	size_t len;
 	status_t status = FAILED;
 
-	if (data->new_reqid)
+	if (data->old_reqid != data->new_reqid)
 	{
 		DBG1(DBG_KNL, "unable to update SAD entry with SPI %.8x: reqid "
 			 "change is not supported", ntohl(id->spi));
@@ -2120,8 +2150,7 @@ METHOD(kernel_ipsec_t, update_sa, status_t,
 	}
 #endif /*SADB_X_EXT_NEW_ADDRESS_SRC*/
 
-	memwipe(out, len);
-	free(out);
+	memwipe_free(out, len);
 	out = NULL;
 
 	if (pfkey_send(this, msg, &out, &len) != SUCCESS)
@@ -2140,8 +2169,7 @@ METHOD(kernel_ipsec_t, update_sa, status_t,
 	status = SUCCESS;
 failed:
 	memwipe(&request, sizeof(request));
-	memwipe(out, len);
-	free(out);
+	memwipe_free(out, len);
 	return status;
 }
 
@@ -2222,8 +2250,7 @@ METHOD(kernel_ipsec_t, query_sa, status_t,
 
 	status = SUCCESS;
 failed:
-	memwipe(out, len);
-	free(out);
+	memwipe_free(out, len);
 	return status;
 }
 
@@ -2533,6 +2560,7 @@ static bool install_route(private_kernel_pfkey_ipsec_t *this,
 				 "%R === %R %N", out->src_ts, out->dst_ts,
 				policy_dir_names, policy->direction);
 		}
+		remove_exclude_route(this, old);
 		route_entry_destroy(old);
 		policy->route = NULL;
 	}

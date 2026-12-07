@@ -10,13 +10,13 @@ Build-Depends: bison,
                bzip2,
                debhelper-compat (= 12),
                dh-apparmor,
+               dh-sequence-installsysusers,
                dpkg-dev (>= 1.16.2),
                flex,
                gperf,
                libiptc-dev [linux-any],
                libcap-dev [linux-any],
                libcurl4-openssl-dev | libcurl3-dev | libcurl2-dev,
-               libgcrypt20-dev | libgcrypt11-dev,
                libgmp3-dev,
                libkrb5-dev,
                libldap2-dev,
@@ -38,11 +38,11 @@ Package: strongswan
 Architecture: all
 Depends: charon-systemd | strongswan-charon, strongswan-swanctl | strongswan-starter, ${misc:Depends}
 Description: IPsec VPN solution metapackage
- The strongSwan VPN suite uses the native IPsec stack in the standard Linux
- kernel. It supports both the IKEv1 and IKEv2 protocols.
+ The strongSwan VPN suite uses the native IPsec stack in the standard
+ Linux kernel and uses the IKEv2 protocol to establish connections.
  .
- This metapackage installs the packages required to maintain IKEv1 and IKEv2
- connections via swanctl command and the swanctl.conf configuration.
+ This metapackage installs the packages required to maintain IKEv2 connections
+ via swanctl command and the swanctl.conf configuration.
 
 Package: libstrongswan
 Architecture: any
@@ -53,7 +53,7 @@ Breaks: libstrongswan-standard-plugins (<< 6.0.0-1~)
 Replaces: libstrongswan-standard-plugins (<< 6.0.0-1~)
 Description: strongSwan utility and crypto library
  The strongSwan VPN suite uses the native IPsec stack in the standard
- Linux kernel. It supports both the IKEv1 and IKEv2 protocols.
+ Linux kernel and uses the IKEv2 protocol to establish connections.
  .
  This package provides the underlying libraries of charon and other strongSwan
  components. It is built in a modular way and is extendable through various
@@ -61,6 +61,9 @@ Description: strongSwan utility and crypto library
  .
  Some default (as specified by the strongSwan projet) plugins are included.
  For libstrongswan (cryptographic backends, URI fetchers and database layers):
+  - compsigs (wrapper for composite keys and signature, handling
+  encoding/decoding of the keys and signatures while delegating the actual
+  cryptographic operations to other plugins)
   - constraints (X.509 certificate advanced constraint checking)
   - dnskey (Parse RFC 4034 public keys)
   - drbg (NIST SP-800-90A Deterministic Random Bit Generator)
@@ -92,7 +95,7 @@ Breaks: libstrongswan (<< 6.0.0-1~)
 Replaces: libstrongswan (<< 6.0.0-1~)
 Description: strongSwan utility and crypto library (standard plugins)
  The strongSwan VPN suite uses the native IPsec stack in the standard
- Linux kernel. It supports both the IKEv1 and IKEv2 protocols.
+ Linux kernel and uses the IKEv2 protocol to establish connections.
  .
  This package provides some common plugins for the strongSwan utility and
  cryptograhic library.
@@ -111,15 +114,13 @@ Breaks: libstrongswan (<< 6.0.0-1~), libstrongswan-standard-plugins (<< 6.0.0-1~
 Replaces: libstrongswan (<< 6.0.0-1~), libstrongswan-standard-plugins (<< 6.0.0-1~)
 Description: strongSwan utility and crypto library (extra plugins)
  The strongSwan VPN suite uses the native IPsec stack in the standard
- Linux kernel. It supports both the IKEv1 and IKEv2 protocols.
+ Linux kernel and uses the IKEv2 protocol to establish connections.
  .
  This package provides extra plugins for the strongSwan utility and
  cryptographic library.
  .
  Included plugins are:
   - aes (AES-128/192/256 cipher software implementation)
-  - af-alg [linux] (AF_ALG Linux crypto API interface, provides
-    ciphers/hashers/hmac/xcbc)
   - ccm (CCM cipher mode wrapper)
   - cmac (CMAC cipher mode wrapper)
   - ctr (CTR cipher mode wrapper)
@@ -127,14 +128,11 @@ Description: strongSwan utility and crypto library (extra plugins)
   - curve25519 (support for Diffie-Hellman group 31 using Curve25519 and
     support for the Ed25519 digital signature algorithm for IKEv2)
   - fips-prf (PRF specified by FIPS, used by EAP-SIM/AKA algorithms)
-  - gcrypt (Crypto backend based on libgcrypt, provides
-    RSA/DH/ciphers/hashers/rng)
   - gmp (RSA/DH crypto backend based on libgmp)
   - hmac (HMAC wrapper using various hashers)
   - ldap (LDAP fetching plugin based on libldap)
   - md5 (MD5 hasher software implementation)
   - mgf1 (Mask Generation Functions based on the SHA-1, SHA-256 and SHA-512)
-  - padlock (VIA padlock crypto backend, provides AES128/SHA1)
   - pgp (PGP encoding/decoding routines)
   - pkcs11 (PKCS#11 smartcard backend)
   - pkcs12 (PKCS#12 decoding routines)
@@ -158,21 +156,13 @@ Breaks: libcharon-extra-plugins (<< 5.8.0-2~)
 Replaces: libcharon-extra-plugins (<< 5.8.0-2~)
 Description: strongSwan charon library (extended authentication plugins)
  The strongSwan VPN suite uses the native IPsec stack in the standard
- Linux kernel. It supports both the IKEv1 and IKEv2 protocols.
+ Linux kernel and uses the IKEv2 protocol to establish connections.
  .
- This package provides extended authentication plugins for the charon library:
-  - eap-mschapv2 (EAP-MSCHAPv2 protocol handler using passwords/NT hashes)
-    Used for client side to connect to some VPN concentrators configured for
-    Windows 7+ and modern OSX/iOS using IKEv2 (identify with public key,
-    authenticate with MSCHAPv2).
-  - xauth-generic (Generic XAuth backend that provides passwords from
-    ipsec.secrets and other credential sets)
-    Used for the client side to connect to VPN concentrators configured for
-    Android and older OSX/iOS using IKEv1 and XAUTH (identify with public key,
-    authenticate with XAUTH password).
- .
- These are the "not always, but still more commonly used" plugins, for further
- needs even more plugins can be found in the package libcharon-extra-plugins.
+ This package provides an extended authentication plugin for the charon
+ library, eap-mschapv2 (EAP-MSCHAPv2 protocol handler using passwords/NT
+ hashes). It is used on the client side to connect to some VPN concentrators
+ configured for Windows 7+ and modern OSX/iOS using IKEv2 (identify with public
+ key, authenticate with MSCHAPv2).
 
 Package: libcharon-extra-plugins
 Architecture: any
@@ -181,7 +171,7 @@ Depends: libstrongswan (= ${binary:Version}),
          ${shlibs:Depends}
 Description: strongSwan charon library (extra plugins)
  The strongSwan VPN suite uses the native IPsec stack in the standard
- Linux kernel. It supports both the IKEv1 and IKEv2 protocols.
+ Linux kernel and uses the IKEv2 protocol to establish connections.
  .
  This package provides extra plugins for the charon library:
   - addrblock (Narrow traffic selectors to RFC 3779 address blocks in X.509
@@ -201,18 +191,16 @@ Description: strongSwan charon library (extra plugins)
   - error-notify (Notification about errors via UNIX socket)
   - ha (High-Availability clustering)
   - kernel-libipsec (Userspace IPsec Backend with TUN devices)
-  - led (Let Linux LED subsystem LEDs blink on IKE activity)
   - lookip (Virtual IP lookup facility using a UNIX socket)
   - tnc (Trusted Network Connect)
-  - unity (Cisco Unity extensions for IKEv1)
+  - unity (Cisco Unity extensions)
   - xauth-eap (XAuth backend that uses EAP methods to verify passwords)
   - xauth-pam (XAuth backend that uses PAM modules to verify passwords)
 
 Package: strongswan-starter
 Architecture: any
 Pre-Depends: ${misc:Pre-Depends}
-Depends: adduser,
-         libstrongswan (= ${binary:Version}),
+Depends: libstrongswan (= ${binary:Version}),
          sysvinit-utils (>= 3.05-3),
          ${misc:Depends},
          ${shlibs:Depends}
@@ -220,7 +208,7 @@ Conflicts: libreswan
 Recommends: strongswan-charon
 Description: strongSwan daemon starter and configuration file parser
  The strongSwan VPN suite uses the native IPsec stack in the standard
- Linux kernel. It supports both the IKEv1 and IKEv2 protocols.
+ Linux kernel and uses the IKEv2 protocol to establish connections.
  .
  The starter and the associated "ipsec" script control the charon daemon from
  the command line. It parses ipsec.conf and loads the configurations to the
@@ -235,7 +223,7 @@ Recommends: libcharon-extauth-plugins
 Suggests: libcharon-extra-plugins
 Description: strongSwan charon library
  The strongSwan VPN suite uses the native IPsec stack in the standard
- Linux kernel. It supports both the IKEv1 and IKEv2 protocols.
+ Linux kernel and uses the IKEv2 protocol to establish connections.
  .
  This package contains the charon library, used by IKE client like
  strongswan-charon, strongswan-charon-cmd or strongswan-nm as well as standard
@@ -260,7 +248,7 @@ Conflicts: charon-systemd
 Provides: ike-server
 Description: strongSwan Internet Key Exchange daemon
  The strongSwan VPN suite uses the native IPsec stack in the standard
- Linux kernel. It supports both the IKEv1 and IKEv2 protocols.
+ Linux kernel and uses the IKEv2 protocol to establish connections.
  .
  charon is an IPsec IKEv2 daemon which can act as an initiator or a responder.
  It is written from scratch using a fully multi-threaded design and a modular
@@ -273,7 +261,7 @@ Recommends: network-manager-strongswan
 Replaces: network-manager-strongswan (<= 1.4.1-1~)
 Description: strongSwan plugin to interact with NetworkManager
  The strongSwan VPN suite uses the native IPsec stack in the standard
- Linux kernel. It supports both the IKEv1 and IKEv2 protocols.
+ Linux kernel and uses the IKEv2 protocol to establish connections.
  .
  This plugin provides an interface which allows NetworkManager to configure
  and control the IKEv2 daemon directly through D-Bus. It is designed to work
@@ -287,7 +275,7 @@ Depends: libstrongswan (= ${binary:Version}),
          ${shlibs:Depends}
 Description: standalone IPsec client
  The strongSwan VPN suite uses the native IPsec stack in the standard
- Linux kernel. It supports both the IKEv1 and IKEv2 protocols.
+ Linux kernel and uses the IKEv2 protocol to establish connections.
  .
  This package contains the charon-cmd command, which can be used as a client to
  connect to a remote IKE daemon.
@@ -299,7 +287,7 @@ Depends: libstrongswan (= ${binary:Version}),
          ${shlibs:Depends}
 Description: strongSwan IPsec client, pki command
  The strongSwan VPN suite uses the native IPsec stack in the standard
- Linux kernel. It supports both the IKEv1 and IKEv2 protocols.
+ Linux kernel and uses the IKEv2 protocol to establish connections.
  .
  This package contains the pki tool which allows on to run a simple public key
  infrastructure.
@@ -313,7 +301,7 @@ Breaks: strongswan-starter (<< 5.8.0-1)
 Replaces: strongswan-starter (<< 5.8.0-1)
 Description: strongSwan IPsec client, swanctl command
  The strongSwan VPN suite uses the native IPsec stack in the standard
- Linux kernel. It supports both the IKEv1 and IKEv2 protocols.
+ Linux kernel and uses the IKEv2 protocol to establish connections.
  .
  This package contains the swanctl interface, used to configure a running
  charon daemon
@@ -327,6 +315,6 @@ Depends: libstrongswan (= ${binary:Version}),
 Conflicts: strongswan-charon
 Description: strongSwan IPsec client, systemd support
  The strongSwan VPN suite uses the native IPsec stack in the standard
- Linux kernel. It supports both the IKEv1 and IKEv2 protocols.
+ Linux kernel and uses the IKEv2 protocol to establish connections.
  .
  This package contains the charon-systemd files.

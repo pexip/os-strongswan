@@ -1,0 +1,7 @@
+remove-on-upgrade /etc/strongswan.d/charon/gcrypt.conf
+remove-on-upgrade /etc/strongswan.d/charon-cmd/gcrypt.conf
+remove-on-upgrade /etc/strongswan.d/charon-nm/gcrypt.conf
+remove-on-upgrade /etc/strongswan.d/charon/af-alg.conf
+remove-on-upgrade /etc/strongswan.d/charon-cmd/af-alg.conf
+remove-on-upgrade /etc/strongswan.d/charon-nm/af-alg.conf
+remove-on-upgrade /etc/strongswan.d/charon/padlock.conf

@@ -9,6 +9,8 @@
   # CAP_DAC_OVERRIDE is needed for optional charon.user/charon.group
   # configuration
   capability dac_override,
+  capability setuid,
+  capability setgid,
 
   # Allow reading strongswan.conf configuration files
   /etc/strongswan.conf          r,
@@ -19,7 +21,7 @@
   /etc/swanctl/**               r,
 
   # Allow communication with VICI plugin UNIX domain socket
-  /run/charon.vici              rw,
+  /run/{,strongswan/}charon.vici              rw,
 
   # Allow reading own binary
   /usr/sbin/swanctl             r,

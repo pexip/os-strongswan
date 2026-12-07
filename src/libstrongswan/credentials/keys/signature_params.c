@@ -186,13 +186,13 @@ void signature_params_clear(signature_params_t *this)
 bool signature_params_parse(chunk_t asn1, int level0,
 							signature_params_t *params)
 {
+	signature_params_t parsed = {};
 	chunk_t parameters = chunk_empty;
 	int oid;
 
 	oid = asn1_parse_algorithmIdentifier(asn1, level0, &parameters);
-	params->scheme = signature_scheme_from_oid(oid);
-	params->params = NULL;
-	switch (params->scheme)
+	parsed.scheme = signature_scheme_from_oid(oid);
+	switch (parsed.scheme)
 	{
 		case SIGN_UNKNOWN:
 			return FALSE;
@@ -206,7 +206,7 @@ bool signature_params_parse(chunk_t asn1, int level0,
 				free(pss);
 				return FALSE;
 			}
-			params->params = pss;
+			parsed.params = pss;
 			break;
 		}
 		default:
@@ -214,11 +214,12 @@ bool signature_params_parse(chunk_t asn1, int level0,
 				!chunk_equals(parameters, chunk_from_chars(0x05, 0x00)))
 			{
 				DBG1(DBG_IKE, "unexpected parameters for %N",
-					 signature_scheme_names, params->scheme);
+					 signature_scheme_names, parsed.scheme);
 				return FALSE;
 			}
 			break;
 	}
+	*params = parsed;
 	return TRUE;
 }
 
@@ -406,4 +407,49 @@ bool rsa_pss_params_build(rsa_pss_params_t *params, chunk_t *asn1)
 				slen.len ? asn1_wrap(ASN1_CONTEXT_C_2, "m", slen) : chunk_empty,
 				trfd.len ? asn1_wrap(ASN1_CONTEXT_C_3, "m", trfd) : chunk_empty);
 	return TRUE;
+}
+
+/**
+ * Maximum length of the context string.
+ */
+#define PQC_MAX_CTX_LEN  255
+
+/*
+ * Described in header
+ */
+bool pqc_params_create(pqc_params_t *p_in, pqc_params_t *p_out)
+{
+	*p_out = (pqc_params_t){};
+
+	if (!p_in)
+	{
+		p_out->pre_ctx = chunk_alloc(1);
+		p_out->pre_ctx.ptr[0] = 0x00;
+	}
+	else
+	{
+		p_out->deterministic = p_in->deterministic;
+
+		if (p_in->ctx.len > PQC_MAX_CTX_LEN)
+		{
+			DBG1(DBG_LIB, "error: context length of PQC signature is %zu "
+				 "bytes, larger than the maximum of %u bytes", p_in->ctx.len,
+				 PQC_MAX_CTX_LEN);
+			return FALSE;
+		}
+		p_out->pre_ctx = chunk_alloc(p_in->ctx.len + 1);
+		p_out->pre_ctx.ptr[0] = (uint8_t)p_in->ctx.len;
+		memcpy(p_out->pre_ctx.ptr + 1, p_in->ctx.ptr, p_in->ctx.len);
+	}
+	p_out->ctx = chunk_skip(p_out->pre_ctx, 1);
+
+	return TRUE;
+}
+
+/*
+ * Described in header
+ */
+void pqc_params_free(pqc_params_t *params)
+{
+	chunk_free(&params->pre_ctx);
 }

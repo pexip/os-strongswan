@@ -27,8 +27,6 @@
 typedef struct {
 	/* HTTP Method */
 	char *meth;
-	/* HTTP 1.x minor version */
-	int minor;
 	/* host to connect to */
 	char *host;
 	/* HTTP service port */
@@ -117,8 +115,8 @@ static bool servicing(void *data, stream_t *stream)
 			switch (nr++)
 			{
 				case 0:
-					snprintf(hdr, sizeof(hdr), "%s %s HTTP/1.%u",
-							 test->meth, test->path, test->minor);
+					snprintf(hdr, sizeof(hdr), "%s %s HTTP/1.1",
+							 test->meth, test->path);
 					ck_assert_str_eq(hdr, start);
 					break;
 				default:
@@ -158,7 +156,7 @@ static bool servicing(void *data, stream_t *stream)
 	}
 
 	/* response headers */
-	snprintf(buf, sizeof(buf), "HTTP/1.%u %u OK\r\n", test->minor, test->code);
+	snprintf(buf, sizeof(buf), "HTTP/1.1 %u OK\r\n", test->code);
 	ck_assert(stream->write_all(stream, buf, strlen(buf)));
 
 	/* if the response code indicates an error the following write operations
@@ -188,13 +186,13 @@ static bool servicing(void *data, stream_t *stream)
 }
 
 static test_service_t gtests[] = {
-	{ "GET", 1, "127.0.0.1", 6543, "/a/test/?b=c", NULL,
+	{ "GET", "127.0.0.1", 6543, "/a/test/?b=c", NULL,
 	  NULL, 0, "\x12\x34", 2, 0 },
-	{ "GET", 0, "localhost", 6543, "/", NULL,
+	{ "GET", "localhost", 6543, "/", NULL,
 	  NULL, 0, NULL, 0, 0 },
-	{ "GET", 0, "127.0.0.1", 6543, "/largefile", NULL,
+	{ "GET", "127.0.0.1", 6543, "/largefile", NULL,
 	  NULL, 0, large, sizeof(large), 0 },
-	{ "GET", 1, "[::1]", 6543, "/ipv6-url", NULL,
+	{ "GET", "[::1]", 6543, "/ipv6-url", NULL,
 	  NULL, 0, "\x00\r\n\r\x00testdatablabla", 20, 0 },
 };
 
@@ -214,9 +212,7 @@ START_TEST(test_get)
 
 	snprintf(uri, sizeof(uri), "http://%s:%u%s",
 			 gtests[_i].host, gtests[_i].port, gtests[_i].path);
-	status = lib->fetcher->fetch(lib->fetcher, uri, &data,
-			!gtests[_i].minor ? FETCH_HTTP_VERSION_1_0 : FETCH_END,
-			FETCH_END);
+	status = lib->fetcher->fetch(lib->fetcher, uri, &data, FETCH_END);
 	ck_assert_int_eq(status, SUCCESS);
 	expected = chunk_create(gtests[_i].res, gtests[_i].res_len);
 	ck_assert_msg(chunk_compare(expected, data) == 0,
@@ -229,11 +225,11 @@ END_TEST
 
 
 static test_service_t ptests[] = {
-	{ "POST", 1, "127.0.0.1", 6543, "/a/test/?b=c", "application/binary",
+	{ "POST", "127.0.0.1", 6543, "/a/test/?b=c", "application/binary",
 	  "\x23\x45", 2, "\x12\x34", 2, 0 },
-	{ "POST", 0, "localhost", 6543, "/largefile", "application/x-large",
+	{ "POST", "localhost", 6543, "/largefile", "application/x-large",
 	  large, sizeof(large), large, sizeof(large), 0 },
-	{ "POST", 1, "[::1]", 6543, "/ipv6-url", "text/plain",
+	{ "POST", "[::1]", 6543, "/ipv6-url", "text/plain",
 	  "\x00\r\n\r\x00testdatablabla", 20, "\x00\r\n\r\x00testdatablabla", 20, 0 },
 };
 
@@ -257,7 +253,6 @@ START_TEST(test_post)
 					FETCH_REQUEST_TYPE, ptests[_i].type,
 					FETCH_REQUEST_DATA,
 						chunk_create(ptests[_i].req, ptests[_i].req_len),
-					!ptests[_i].minor ? FETCH_HTTP_VERSION_1_0 : FETCH_END,
 					FETCH_END);
 	ck_assert_int_eq(status, SUCCESS);
 	expected = chunk_create(ptests[_i].res, ptests[_i].res_len);
@@ -271,11 +266,11 @@ END_TEST
 
 
 static test_service_t rtests[] = {
-	{ "GET", 1, "localhost", 6544, "/", NULL, NULL, 0, NULL, 0, 200 },
-	{ "GET", 1, "localhost", 6544, "/", NULL, NULL, 0, NULL, 0, 204 },
-	{ "GET", 1, "localhost", 6544, "/", NULL, NULL, 0, NULL, 0, 400 },
-	{ "GET", 1, "localhost", 6544, "/", NULL, NULL, 0, NULL, 0, 404 },
-	{ "GET", 1, "localhost", 6544, "/", NULL, NULL, 0, NULL, 0, 500 },
+	{ "GET", "localhost", 6544, "/", NULL, NULL, 0, NULL, 0, 200 },
+	{ "GET", "localhost", 6544, "/", NULL, NULL, 0, NULL, 0, 204 },
+	{ "GET", "localhost", 6544, "/", NULL, NULL, 0, NULL, 0, 400 },
+	{ "GET", "localhost", 6544, "/", NULL, NULL, 0, NULL, 0, 404 },
+	{ "GET", "localhost", 6544, "/", NULL, NULL, 0, NULL, 0, 500 },
 };
 
 START_TEST(test_response_code)
@@ -305,6 +300,167 @@ START_TEST(test_response_code)
 }
 END_TEST
 
+#define TEST_POLICY_KEY "%s.test_fetch_policy"
+
+START_TEST(test_fetch_policy_deny_empty)
+{
+	fetch_policy_t *policy_a, *policy_b;
+
+	lib->settings->set_str(lib->settings, TEST_POLICY_KEY, "", lib->ns);
+
+	policy_a = lib->fetcher->get_policy(lib->fetcher, TRUE, TEST_POLICY_KEY);
+	ck_assert(policy_a);
+	ck_assert(!policy_a->allowed(policy_a, NULL));
+	ck_assert(!policy_a->allowed(policy_a, ""));
+	ck_assert(!policy_a->allowed(policy_a, "http://example.org/a.crl"));
+
+	lib->settings->set_str(lib->settings, TEST_POLICY_KEY,
+						   "http://example.org/", lib->ns);
+
+	policy_b = lib->fetcher->get_policy(lib->fetcher, TRUE, TEST_POLICY_KEY);
+	ck_assert(policy_b);
+	ck_assert(policy_b->allowed(policy_b, "http://example.org/a.crl"));
+	ck_assert(policy_b->allowed(policy_b, "HTTP://EXAMPLE.ORG/a.crl"));
+	ck_assert(!policy_b->allowed(policy_b, "https://example.org/a.crl"));
+	ck_assert(!policy_b->allowed(policy_b, "http://example.org"));
+	ck_assert(!policy_b->allowed(policy_b, "http://example.org:80/"));
+	ck_assert(!policy_b->allowed(policy_b, "http://vpn.example.org/"));
+	ck_assert(!policy_b->allowed(policy_b, "http://user@example.org/"));
+	ck_assert(!policy_b->allowed(policy_b, "http://example.com/a.crl"));
+
+	ck_assert(!policy_a->allowed(policy_a, "http://example.org/a.crl"));
+
+	policy_a->destroy(policy_a);
+	policy_b->destroy(policy_b);
+}
+END_TEST
+
+START_TEST(test_fetch_policy_allow_empty)
+{
+	fetch_policy_t *policy;
+
+	lib->settings->set_str(lib->settings, TEST_POLICY_KEY, "", lib->ns);
+
+	policy = lib->fetcher->get_policy(lib->fetcher, FALSE, TEST_POLICY_KEY);
+	ck_assert(policy);
+	ck_assert(policy->allowed(policy, NULL));
+	ck_assert(policy->allowed(policy, ""));
+	ck_assert(policy->allowed(policy, "http://example.org/a.crl"));
+	policy->destroy(policy);
+
+	lib->settings->set_str(lib->settings, TEST_POLICY_KEY, "http", lib->ns);
+
+	policy = lib->fetcher->get_policy(lib->fetcher, FALSE, TEST_POLICY_KEY);
+	ck_assert(policy);
+	ck_assert(!policy->allowed(policy, "http://example.org/a.crl"));
+	policy->destroy(policy);
+
+	lib->settings->set_str(lib->settings, TEST_POLICY_KEY,
+						   "http://example.org/", lib->ns);
+
+	policy = lib->fetcher->get_policy(lib->fetcher, FALSE, TEST_POLICY_KEY);
+	ck_assert(policy);
+	ck_assert(policy->allowed(policy, "http://example.org/a.crl"));
+	ck_assert(!policy->allowed(policy, "https://example.org/a.crl"));
+	ck_assert(!policy->allowed(policy, "http://example.org"));
+	ck_assert(!policy->allowed(policy, "http://example.com/a.crl"));
+	policy->destroy(policy);
+
+	lib->settings->set_str(lib->settings, TEST_POLICY_KEY,
+						   "http://example.org/certs/", lib->ns);
+
+	policy = lib->fetcher->get_policy(lib->fetcher, FALSE, TEST_POLICY_KEY);
+	ck_assert(policy);
+	ck_assert(policy->allowed(policy, "http://example.org/certs/a.crl"));
+	ck_assert(policy->allowed(policy, "http://EXAMPLE.ORG/certs/a.crl"));
+	ck_assert(!policy->allowed(policy, "http://example.org/CERTS/a.crl"));
+	policy->destroy(policy);
+}
+END_TEST
+
+START_TEST(test_fetch_policy_multi)
+{
+	fetch_policy_t *policy;
+
+	lib->settings->set_str(lib->settings, TEST_POLICY_KEY,
+						   "http://example.org/,https://example.org/", lib->ns);
+
+	policy = lib->fetcher->get_policy(lib->fetcher, TRUE, TEST_POLICY_KEY);
+	ck_assert(policy);
+	ck_assert(policy->allowed(policy, "http://example.org/a.crl"));
+	ck_assert(policy->allowed(policy, "https://example.org/a.crl"));
+	ck_assert(!policy->allowed(policy, "http://example.org"));
+	policy->destroy(policy);
+
+	lib->settings->set_str(lib->settings, TEST_POLICY_KEY,
+						   "https://example.org/, http://example.org/", lib->ns);
+
+	policy = lib->fetcher->get_policy(lib->fetcher, TRUE, TEST_POLICY_KEY);
+	ck_assert(policy);
+	ck_assert(policy->allowed(policy, "http://example.org/a.crl"));
+	ck_assert(policy->allowed(policy, "https://example.org/a.crl"));
+	ck_assert(!policy->allowed(policy, "http://example.org"));
+	policy->destroy(policy);
+}
+END_TEST
+
+START_TEST(test_fetch_policy_invalid)
+{
+	fetch_policy_t *policy;
+
+	lib->settings->set_str(lib->settings, TEST_POLICY_KEY, "http://", lib->ns);
+
+	policy = lib->fetcher->get_policy(lib->fetcher, TRUE, TEST_POLICY_KEY);
+	ck_assert(policy);
+	ck_assert(policy->allowed(policy, "http://example.org/a.crl"));
+	policy->destroy(policy);
+
+	lib->settings->set_str(lib->settings, TEST_POLICY_KEY, "http", lib->ns);
+
+	policy = lib->fetcher->get_policy(lib->fetcher, TRUE, TEST_POLICY_KEY);
+	ck_assert(policy);
+	ck_assert(!policy->allowed(policy, "http://example.org/a.crl"));
+	policy->destroy(policy);
+
+	lib->settings->set_str(lib->settings, TEST_POLICY_KEY,
+						   "http://example.org", lib->ns);
+
+	policy = lib->fetcher->get_policy(lib->fetcher, TRUE, TEST_POLICY_KEY);
+	ck_assert(policy);
+	ck_assert(!policy->allowed(policy, "http://example.org/a.crl"));
+	policy->destroy(policy);
+
+	lib->settings->set_str(lib->settings, TEST_POLICY_KEY,
+						   "http://example.org,http://example.com/", lib->ns);
+
+	policy = lib->fetcher->get_policy(lib->fetcher, TRUE, TEST_POLICY_KEY);
+	ck_assert(policy);
+	ck_assert(!policy->allowed(policy, "http://example.org/a.crl"));
+	ck_assert(policy->allowed(policy, "http://example.com/a.crl"));
+	policy->destroy(policy);
+}
+END_TEST
+
+START_TEST(test_fetch_policy_create)
+{
+	fetch_policy_t *policy;
+
+	policy = lib->fetcher->create_policy(lib->fetcher, "http://example.org/",
+										 TRUE);
+	ck_assert(policy);
+	ck_assert(policy->allowed(policy, "http://example.org/a.crl"));
+	ck_assert(!policy->allowed(policy, "http://example.com/a.crl"));
+	policy->destroy(policy);
+
+	policy = lib->fetcher->create_policy(lib->fetcher,
+							"http://example.org/,http://example.com/", TRUE);
+	ck_assert(policy);
+	ck_assert(policy->allowed(policy, "http://example.org/a.crl"));
+	ck_assert(policy->allowed(policy, "http://example.com/a.crl"));
+	policy->destroy(policy);
+}
+END_TEST
+
 Suite *fetch_http_suite_create()
 {
 	Suite *s;
@@ -331,6 +487,14 @@ Suite *fetch_http_suite_create()
 	tc = tcase_create("response code");
 	tcase_add_loop_test(tc, test_response_code, 0, countof(rtests));
 	test_case_set_timeout(tc, 10);
+	suite_add_tcase(s, tc);
+
+	tc = tcase_create("fetch policy");
+	tcase_add_test(tc, test_fetch_policy_deny_empty);
+	tcase_add_test(tc, test_fetch_policy_allow_empty);
+	tcase_add_test(tc, test_fetch_policy_multi);
+	tcase_add_test(tc, test_fetch_policy_invalid);
+	tcase_add_test(tc, test_fetch_policy_create);
 	suite_add_tcase(s, tc);
 
 	return s;

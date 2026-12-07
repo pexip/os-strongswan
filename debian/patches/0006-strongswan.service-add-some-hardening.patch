@@ -1,0 +1,41 @@
+From: Yves-Alexis Perez <corsac@debian.org>
+Date: Wed, 11 Nov 2026 21:40:33 +0100
+Subject: strongswan.service: add some hardening
+
+---
+ init/systemd/strongswan.service.in | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/init/systemd/strongswan.service.in b/init/systemd/strongswan.service.in
+index 22ebf5f..311ad62 100644
+--- a/init/systemd/strongswan.service.in
++++ b/init/systemd/strongswan.service.in
+@@ -11,6 +11,28 @@ ExecReload=@SBINDIR@/swanctl --reload
+ ExecReload=@SBINDIR@/swanctl --load-all --noprompt
+ Restart=on-abnormal
+ RuntimeDirectory=strongswan
++# Add some hardening to the default unit file
++CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_OVERRIDE CAP_NET_RAW CAP_AUDIT_WRITE CAP_NET_BIND_SERVICE CAP_SETUID CAP_SETGID
++LockPersonality=true
++MemoryDenyWriteExecute=true
++NoNewPrivileges=true
++ProtectClock=true
++ProtectControlGroups=true
++ProtectKernelLogs=true
++ProtectKernelModules=true
++ProtectKernelTunables=true
++ProtectHome=true
++ProtectHostname=true
++ProtectSystem=strict
++ProtectProc=invisible
++RestrictAddressFamilies=AF_NETLINK AF_UNIX AF_INET AF_INET6 AF_PACKET
++RestrictNamespaces=true
++RestrictSUIDSGID=true
++PrivateDevices=true
++PrivateTmp=true
++ProcSubset=pid
++RestrictRealtime=true
++SystemCallFilter=~@clock @cpu-emulation @debug @module @mount @obsolete @reboot @resources @swap
+ 
+ [Install]
+ WantedBy=multi-user.target

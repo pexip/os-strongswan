@@ -16,7 +16,7 @@
 
 #include "ml_bitpacker.h"
 #include "ml_kem.h"
-#include "ml_params.h"
+#include "ml_kem_params.h"
 #include "ml_poly.h"
 #include "ml_utils.h"
 
@@ -49,7 +49,7 @@ struct private_key_exchange_t {
 
 	/**
 	 * Encryption/public key and matrix A as initiator (array of k polynomials,
-	 * followed by a matrix of k*k polynomials).
+	 * followed by seed rho, followed by a matrix of k*k polynomials).
 	 */
 	chunk_t public_key;
 
@@ -89,10 +89,12 @@ struct private_key_exchange_t {
 	 */
 	hasher_t *H;
 
+#ifdef TESTABLE_KE
 	/**
 	 * DRBG used during testing.
 	 */
 	drbg_t *drbg;
+#endif
 };
 
 /**
@@ -102,10 +104,13 @@ static bool get_random(private_key_exchange_t *this, size_t len, uint8_t *out)
 {
 	rng_t *rng;
 
+#ifdef TESTABLE_KE
 	if (this->drbg)
 	{
 		return this->drbg->generate(this->drbg, len, out);
 	}
+#endif
+
 	rng = lib->crypto->create_rng(lib->crypto, RNG_STRONG);
 	if (!rng || !rng->get_bytes(rng, len, out))
 	{
@@ -397,18 +402,24 @@ static void encode_poly_arr(uint8_t k, ml_poly_t *a, uint8_t *out)
  * Decode k polynomials from a byte array (12-bit version that unpacks 2
  * coefficients from 3 bytes, not using ml_bitpacker_t for performance reasons).
  *
+ * As described in section 4.2.1, d=12 is a special version of ByteDecode that
+ * does a reduction mod q.
+ *
  * Algorithm 6 in FIPS 203.
  */
 static void decode_poly_arr(uint8_t k, uint8_t *in, ml_poly_t *a)
 {
+	uint16_t f0, f1;
 	int i, j;
 
 	for (i = 0; i < k; i++)
 	{
 		for (j = 0; j < ML_KEM_N / 2; j++)
 		{
-			a[i].f[2*j]   =  (in[3*j]         | ((uint16_t)in[3*j+1] << 8)) & 0xfff;
-			a[i].f[2*j+1] = ((in[3*j+1] >> 4) | ((uint16_t)in[3*j+2] << 4)) & 0xfff;
+			f0 = ( in[3*j]         | ((uint16_t)in[3*j+1] << 8)) & 0xfff;
+			f1 = ((in[3*j+1] >> 4) | ((uint16_t)in[3*j+2] << 4)) & 0xfff;
+			a[i].f[2*j]   = ml_reduce_modq(f0);
+			a[i].f[2*j+1] = ml_reduce_modq(f1);
 		}
 		in += ML_KEM_POLY_LEN;
 	}
@@ -519,6 +530,22 @@ static void poly_to_message(ml_poly_t *p, uint8_t *m)
 }
 
 /**
+ * Encode the public key from the stored polynomial t and rho.
+ */
+static chunk_t encode_public_key(private_key_exchange_t *this)
+{
+	const uint8_t k = this->params->k;
+
+	chunk_t ek;
+
+	ek = chunk_alloc(k * ML_KEM_POLY_LEN + ML_KEM_SEED_LEN);
+	encode_poly_arr(k, (ml_poly_t*)this->public_key.ptr, ek.ptr);
+	memcpy(ek.ptr + k * ML_KEM_POLY_LEN,
+		   this->public_key.ptr + k * sizeof(ml_poly_t), ML_KEM_SEED_LEN);
+	return ek;
+}
+
+/**
  * Generate a key pair from the given random seed d.  Returns the encoded public
  * key.
  *
@@ -530,7 +557,7 @@ static bool pke_keygen(private_key_exchange_t *this, chunk_t d, chunk_t *ek)
 	const uint8_t eta1 = this->params->eta1;
 
 	uint8_t seeds[2 * ML_KEM_SEED_LEN];
-	uint8_t *rho = seeds;
+	uint8_t *rho = seeds, *rho_ek;
 	uint8_t *sigma = seeds + ML_KEM_SEED_LEN;
 	uint8_t N = 0;
 	ml_poly_t *a, *s, e[k], *t;
@@ -545,9 +572,11 @@ static bool pke_keygen(private_key_exchange_t *this, chunk_t d, chunk_t *ek)
 		goto err;
 	}
 
-	this->public_key = chunk_alloc((k+1) * k * sizeof(ml_poly_t));
+	this->public_key = chunk_alloc((k+1) * k * sizeof(ml_poly_t) +
+								   ML_KEM_SEED_LEN);
 	t = (ml_poly_t*)this->public_key.ptr;
-	a = (ml_poly_t*)this->public_key.ptr + k;
+	rho_ek = this->public_key.ptr + k * sizeof(ml_poly_t);
+	a = (ml_poly_t*)(rho_ek + ML_KEM_SEED_LEN);
 
 	/* generate matrix A */
 	if (!generate_a(this, a, rho))
@@ -589,17 +618,15 @@ static bool pke_keygen(private_key_exchange_t *this, chunk_t d, chunk_t *ek)
 	}
 	ml_poly_add_arr(k, t, e, t);
 
-	/* pack public key and rho */
-	*ek = chunk_alloc(k * ML_KEM_POLY_LEN + ML_KEM_SEED_LEN);
-	encode_poly_arr(k, t, ek->ptr);
-	memcpy(ek->ptr + k * ML_KEM_POLY_LEN, rho, ML_KEM_SEED_LEN);
+	memcpy(rho_ek, rho, ML_KEM_SEED_LEN);
+	*ek = encode_public_key(this);
 
 	success = TRUE;
 
 err:
 	memwipe(seeds, sizeof(seeds));
-	memwipe(sigma, ML_KEM_SEED_LEN);
 	memwipe(e, sizeof(e));
+
 	return success;
 }
 
@@ -641,7 +668,8 @@ static bool pke_encrypt(private_key_exchange_t *this, chunk_t ek, uint8_t *m,
 	{
 		/* as initiator, we already have the decoded polynomial and matrix A */
 		t = (ml_poly_t*)this->public_key.ptr;
-		a = (ml_poly_t*)this->public_key.ptr + k;
+		a = (ml_poly_t*)(this->public_key.ptr + k * sizeof(ml_poly_t) +
+						 ML_KEM_SEED_LEN);
 	}
 
 	/* sample y from CBD using noise seed r and nonce N as input */
@@ -739,12 +767,12 @@ static bool pke_decrypt(private_key_exchange_t *this, chunk_t ciphertext,
  *
  * Algorithm 16/19 in FIPS 203.
  */
-static bool generate_keypair(private_key_exchange_t *this, chunk_t *ek)
+static bool generate_keypair(private_key_exchange_t *this, chunk_t *out)
 {
 	uint8_t dz[2*ML_KEM_SEED_LEN];
 	chunk_t d = chunk_create(dz, ML_KEM_SEED_LEN);
 	chunk_t z = chunk_create(dz + ML_KEM_SEED_LEN, ML_KEM_SEED_LEN);
-	chunk_t Hek;
+	chunk_t ek = chunk_empty, Hek;
 	bool success = FALSE;
 
 	/* get random seeds d and z */
@@ -755,11 +783,18 @@ static bool generate_keypair(private_key_exchange_t *this, chunk_t *ek)
 
 	/* generate a key pair and generate a hash of the latter to be stored
 	 * together with the rejection seed z */
-	if (pke_keygen(this, d, ek) &&
-		this->H->allocate_hash(this->H, *ek, &Hek))
+	if (pke_keygen(this, d, &ek) &&
+		this->H->allocate_hash(this->H, ek, &Hek))
 	{
+		*out = ek;
 		this->key_data = chunk_cat("mc", Hek, z);
 		success = TRUE;
+	}
+	else
+	{
+		chunk_free(&ek);
+		chunk_free(&this->public_key);
+		chunk_clear(&this->private_key);
 	}
 
 	memwipe(dz, sizeof(dz));
@@ -778,6 +813,11 @@ METHOD(key_exchange_t, get_public_key, bool,
 	}
 
 	/* as initiator, we generate a key pair and return the public key */
+	if (this->public_key.ptr)
+	{
+		*value = encode_public_key(this);
+		return TRUE;
+	}
 	return generate_keypair(this, value);
 }
 
@@ -834,7 +874,7 @@ static bool decaps_shared_secret(private_key_exchange_t *this, chunk_t ciphertex
 	/* replace the shared secret with K based on whether our own ciphertext
 	 * matches what we received (in constant time) */
 	memcpy_cond(this->shared_secret.ptr, Kr, this->shared_secret.len,
-				chunk_equals_const(ciphertext, c));
+				chunk_equals_const(c, ciphertext));
 
 	success = TRUE;
 
@@ -937,9 +977,15 @@ METHOD(key_exchange_t, get_method, key_exchange_method_t,
 METHOD(key_exchange_t, get_shared_secret, bool,
 	private_key_exchange_t *this, chunk_t *secret)
 {
-	*secret = chunk_clone(this->shared_secret);
-	return TRUE;
+	if (this->shared_secret.ptr != NULL)
+	{
+		*secret = chunk_clone(this->shared_secret);
+		return TRUE;
+	}
+	return FALSE;
 }
+
+#ifdef TESTABLE_KE
 
 METHOD(key_exchange_t, set_seed, bool,
 	private_key_exchange_t *this, chunk_t value, drbg_t *drbg)
@@ -949,6 +995,8 @@ METHOD(key_exchange_t, set_seed, bool,
 	return TRUE;
 }
 
+#endif /* TESTABLE_KE */
+
 METHOD(key_exchange_t, destroy, void,
 	private_key_exchange_t *this)
 {
@@ -957,7 +1005,9 @@ METHOD(key_exchange_t, destroy, void,
 	chunk_clear(&this->shared_secret);
 	chunk_free(&this->public_key);
 	chunk_free(&this->ciphertext);
+#ifdef TESTABLE_KE
 	DESTROY_IF(this->drbg);
+#endif
 	DESTROY_IF(this->shake128);
 	DESTROY_IF(this->shake256);
 	DESTROY_IF(this->G);
@@ -985,7 +1035,6 @@ key_exchange_t *ml_kem_create(key_exchange_method_t method)
 			.get_public_key = _get_public_key,
 			.set_public_key = _set_public_key,
 			.get_shared_secret = _get_shared_secret,
-			.set_seed = _set_seed,
 			.destroy = _destroy,
 		},
 		.method = method,
@@ -995,6 +1044,10 @@ key_exchange_t *ml_kem_create(key_exchange_method_t method)
 		.G = lib->crypto->create_hasher(lib->crypto, HASH_SHA3_512),
 		.H = lib->crypto->create_hasher(lib->crypto, HASH_SHA3_256),
 	);
+
+#ifdef TESTABLE_KE
+	this->public.set_seed = _set_seed;
+#endif
 
 	if (!this->shake128 || !this->shake256 || !this->G || !this->H)
 	{

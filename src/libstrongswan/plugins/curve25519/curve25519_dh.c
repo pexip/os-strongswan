@@ -103,6 +103,8 @@ METHOD(key_exchange_t, get_public_key, bool,
 	return FALSE;
 }
 
+#ifdef TESTABLE_KE
+
 METHOD(key_exchange_t, set_seed, bool,
 	private_curve25519_dh_t *this, chunk_t value, drbg_t *drbg)
 {
@@ -113,15 +115,24 @@ METHOD(key_exchange_t, set_seed, bool,
 	return this->drv->set_key(this->drv, value.ptr);
 }
 
+#endif /* TESTABLE_KE */
+
 METHOD(key_exchange_t, get_shared_secret, bool,
 	private_curve25519_dh_t *this, chunk_t *secret)
 {
-	if (!this->computed &&
-		!this->drv->curve25519(this->drv, this->pubkey, this->shared))
+	if (!this->computed)
 	{
-		return FALSE;
+		if (!this->drv->curve25519(this->drv, this->pubkey, this->shared))
+		{
+			return FALSE;
+		}
+		if (memeq_const(this->shared, (u_char[CURVE25519_KEY_SIZE]){0},
+                        CURVE25519_KEY_SIZE))
+		{
+			return FALSE;
+		}
+		this->computed = TRUE;
 	}
-	this->computed = TRUE;
 	*secret = chunk_clone(chunk_from_thing(this->shared));
 	return TRUE;
 }
@@ -136,6 +147,7 @@ METHOD(key_exchange_t, destroy, void,
 	private_curve25519_dh_t *this)
 {
 	this->drv->destroy(this->drv);
+	memwipe(this->shared, sizeof(this->shared));
 	free(this);
 }
 
@@ -157,13 +169,16 @@ curve25519_dh_t *curve25519_dh_create(key_exchange_method_t group)
 				.get_shared_secret = _get_shared_secret,
 				.set_public_key = _set_public_key,
 				.get_public_key = _get_public_key,
-				.set_seed = _set_seed,
 				.get_method = _get_method,
 				.destroy = _destroy,
 			},
 		},
 		.drv = curve25519_drv_probe(),
 	);
+
+#ifdef TESTABLE_KE
+	this->public.ke.set_seed = _set_seed;
+#endif
 
 	if (!this->drv)
 	{

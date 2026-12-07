@@ -58,7 +58,7 @@
 
   /proc/sys/net/core/xfrm_acq_expires   w,
 
-  /run/charon.*             rw,
+  /run/{,strongswan/}charon.*             rw,
   /run/pcscd/pcscd.comm     rw,
 
   /usr/lib/ipsec/charon     rmix,

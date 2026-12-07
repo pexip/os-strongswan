@@ -1,0 +1,33 @@
+From: Yves-Alexis Perez <corsac@debian.org>
+Date: Wed, 11 Nov 2026 21:09:32 +0100
+Subject: set RunTimeDirectory so /run/strongswan gets created
+
+---
+ init/systemd-starter/strongswan-starter.service.in | 1 +
+ init/systemd/strongswan.service.in                 | 1 +
+ 2 files changed, 2 insertions(+)
+
+diff --git a/init/systemd-starter/strongswan-starter.service.in b/init/systemd-starter/strongswan-starter.service.in
+index cb54fba..9d3c2e3 100644
+--- a/init/systemd-starter/strongswan-starter.service.in
++++ b/init/systemd-starter/strongswan-starter.service.in
+@@ -7,6 +7,7 @@ Wants=network-online.target
+ ExecStart=@SBINDIR@/@IPSEC_SCRIPT@ start --nofork
+ ExecReload=@SBINDIR@/@IPSEC_SCRIPT@ reload
+ Restart=on-abnormal
++RuntimeDirectory=strongswan
+ 
+ [Install]
+ WantedBy=multi-user.target
+diff --git a/init/systemd/strongswan.service.in b/init/systemd/strongswan.service.in
+index c23c05e..22ebf5f 100644
+--- a/init/systemd/strongswan.service.in
++++ b/init/systemd/strongswan.service.in
+@@ -10,6 +10,7 @@ ExecStartPost=@SBINDIR@/swanctl --load-all --noprompt
+ ExecReload=@SBINDIR@/swanctl --reload
+ ExecReload=@SBINDIR@/swanctl --load-all --noprompt
+ Restart=on-abnormal
++RuntimeDirectory=strongswan
+ 
+ [Install]
+ WantedBy=multi-user.target

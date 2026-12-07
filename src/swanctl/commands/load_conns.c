@@ -202,7 +202,7 @@ static bool add_key_values(vici_req_t *req, settings_t *cfg, char *section)
 static bool add_sections(vici_req_t *req, settings_t *cfg, char *section)
 {
 	enumerator_t *enumerator;
-	char *name, buf[256];
+	char *name, buf[1024];
 	bool ret = TRUE;
 
 	enumerator = cfg->create_section_enumerator(cfg, section);
@@ -236,7 +236,7 @@ static bool load_conn(vici_conn_t *conn, settings_t *cfg,
 	vici_req_t *req;
 	vici_res_t *res;
 	bool ret = TRUE;
-	char buf[BUF_LEN];
+	char buf[1024];
 
 	snprintf(buf, sizeof(buf), "%s.%s", "connections", section);
 
@@ -425,8 +425,9 @@ int load_conns_cfg(vici_conn_t *conn, command_format_options_t format,
 	return EINVAL;
 }
 
-static int load_conns(vici_conn_t *conn)
+static int load_conns()
 {
+	vici_conn_t *conn;
 	command_format_options_t format = COMMAND_FORMAT_NONE;
 	settings_t *cfg;
 	char *arg, *file = NULL;
@@ -461,7 +462,14 @@ static int load_conns(vici_conn_t *conn)
 		return EINVAL;
 	}
 
-	ret = load_conns_cfg(conn, format, cfg);
+	if (!command_connect_vici(&conn))
+	{
+		ret = errno;
+	}
+	else
+	{
+		ret = load_conns_cfg(conn, format, cfg);
+	}
 
 	cfg->destroy_clear(cfg);
 

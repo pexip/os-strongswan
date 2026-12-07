@@ -14,7 +14,7 @@ include $(CLEAR_VARS)
 # this is the list of plugins that are built into libstrongswan and charon
 # also these plugins are loaded by default (if not changed in strongswan.conf)
 strongswan_CHARON_PLUGINS := android-log openssl fips-prf random nonce pubkey \
-	pkcs1 pkcs8 pem xcbc hmac kdf kernel-netlink socket-default android-dns \
+	pkcs1 pkcs8 pem xcbc hmac kdf kernel-netlink socket-default \
 	stroke eap-identity eap-mschapv2 eap-md5 eap-gtc
 
 # list of all plugins - used to enable them with the function below
@@ -51,6 +51,7 @@ strongswan_CFLAGS := \
 	-DHAVE_DLADDR \
 	-DHAVE_PRCTL \
 	-DHAVE_LINUX_UDP_H \
+	-DHAVE_SIGWAITINFO \
 	-DHAVE_STRUCT_SADB_X_POLICY_SADB_X_POLICY_PRIORITY \
 	-DHAVE_IPSEC_MODE_BEET \
 	-DHAVE_IPSEC_DIR_FWD \
@@ -63,8 +64,8 @@ strongswan_CFLAGS := \
 	-DUSE_IKEV2 \
 	-DUSE_BUILTIN_PRINTF \
 	-DDEBUG \
-	-DROUTING_TABLE=0 \
-	-DROUTING_TABLE_PRIO=220 \
+	-DIPSEC_ROUTING_TABLE=0 \
+	-DIPSEC_ROUTING_TABLE_PRIO=220 \
 	-DVERSION=\"$(strongswan_VERSION)\" \
 	-DPLUGINDIR=\"$(strongswan_PLUGINDIR)\" \
 	-DIPSEC_DIR=\"$(strongswan_DIR)\" \

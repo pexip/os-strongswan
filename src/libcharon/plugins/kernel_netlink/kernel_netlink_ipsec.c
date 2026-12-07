@@ -165,6 +165,7 @@ ENUM(xfrm_msg_names, XFRM_MSG_NEWSA, __XFRM_MSG_MAX,
 	"XFRM_MSG_MAPPING",
 	"XFRM_MSG_SETDEFAULT",
 	"XFRM_MSG_GETDEFAULT",
+	"XFRM_MSG_MIGRATE_STATE",
 	"XFRM_MSG_MAX",
 );
 
@@ -203,6 +204,14 @@ ENUM(xfrm_attr_type_names, XFRMA_UNSPEC, __XFRMA_MAX,
 	"XFRMA_IF_ID",
 	"XFRMA_MTIMER_THRESH",
 	"XFRMA_SA_DIR",
+	"XFRMA_NAT_KEEPALIVE_INTERVAL",
+	"XFRMA_SA_PCPU",
+	"XFRMA_IPTFS_DROP_TIME",
+	"XFRMA_IPTFS_REORDER_WINDOW",
+	"XFRMA_IPTFS_DONT_FRAG",
+	"XFRMA_IPTFS_INIT_DELAY",
+	"XFRMA_IPTFS_MAX_QSIZE",
+	"XFRMA_IPTFS_PKT_SIZE",
 	"XFRMA_MAX",
 );
 
@@ -363,9 +372,19 @@ struct private_kernel_netlink_ipsec_t {
 	bool sa_lastused;
 
 	/**
+	 * Whether the kernel accepts XFRM_STATE_AF_UNSPEC for transport mode
+	 */
+	bool sa_unspec_transport;
+
+	/**
 	 * Whether the kernel supports setting the SA direction
 	 */
 	bool sa_dir;
+
+	/**
+	 * Whether the kernel supports migrating SAs
+	 */
+	bool sa_migrate;
 
 	/**
 	 * Whether to install routes along policies
@@ -462,7 +481,7 @@ static u_int ipsec_sa_hash(ipsec_sa_t *sa)
 						  chunk_hash_inc(chunk_from_thing(sa->mark),
 						  chunk_hash_inc(chunk_from_thing(sa->if_id),
 						  chunk_hash_inc(chunk_from_thing(sa->hw_offload),
-						  chunk_hash(chunk_from_thing(sa->cfg)))))));
+						  ipsec_sa_cfg_hash(&sa->cfg))))));
 }
 
 /**
@@ -543,6 +562,12 @@ struct policy_sa_t {
 	/** Type of the policy */
 	policy_type_t type;
 
+	/** Whether to trigger per-CPU acquires for this policy */
+	bool pcpu_acquires;
+
+	/** Whether to forward certain ICMP error messages for this policy */
+	bool forward_icmp;
+
 	/** Assigned SA */
 	ipsec_sa_t *sa;
 };
@@ -563,21 +588,19 @@ struct policy_sa_out_t {
 };
 
 /**
- * Create a policy_sa(_in)_t object
+ * Create a policy_sa(_out)_t object
  */
 static policy_sa_t *policy_sa_create(private_kernel_netlink_ipsec_t *this,
-	policy_dir_t dir, policy_type_t type, host_t *src, host_t *dst,
-	traffic_selector_t *src_ts, traffic_selector_t *dst_ts, mark_t mark,
-	uint32_t if_id, hw_offload_t hw_offload, ipsec_sa_cfg_t *cfg)
+	kernel_ipsec_policy_id_t *id, kernel_ipsec_manage_policy_t *data)
 {
 	policy_sa_t *policy;
 
-	if (dir == POLICY_OUT)
+	if (id->dir == POLICY_OUT)
 	{
 		policy_sa_out_t *out;
 		INIT(out,
-			.src_ts = src_ts->clone(src_ts),
-			.dst_ts = dst_ts->clone(dst_ts),
+			.src_ts = id->src_ts->clone(id->src_ts),
+			.dst_ts = id->dst_ts->clone(id->dst_ts),
 		);
 		policy = &out->generic;
 	}
@@ -585,8 +608,11 @@ static policy_sa_t *policy_sa_create(private_kernel_netlink_ipsec_t *this,
 	{
 		INIT(policy, .priority = 0);
 	}
-	policy->type = type;
-	policy->sa = ipsec_sa_create(this, src, dst, mark, if_id, hw_offload, cfg);
+	policy->type = data->type;
+	policy->pcpu_acquires = data->pcpu_acquires;
+	policy->forward_icmp = data->forward_icmp;
+	policy->sa = ipsec_sa_create(this, data->src, data->dst, id->mark,
+								 id->if_id, data->hw_offload, data->sa);
 	return policy;
 }
 
@@ -780,6 +806,8 @@ static uint8_t mode2kernel(ipsec_mode_t mode)
 			return XFRM_MODE_TUNNEL;
 		case MODE_BEET:
 			return XFRM_MODE_BEET;
+		case MODE_IPTFS:
+			return XFRM_MODE_IPTFS;
 		default:
 			return mode;
 	}
@@ -791,6 +819,8 @@ static uint8_t mode2kernel(ipsec_mode_t mode)
 static void host2xfrm(host_t *host, xfrm_address_t *xfrm)
 {
 	chunk_t chunk = host->get_address(host);
+
+	memset(xfrm, 0, sizeof(xfrm_address_t));
 	memcpy(xfrm, chunk.ptr, min(chunk.len, sizeof(xfrm_address_t)));
 }
 
@@ -826,6 +856,7 @@ static void ts2subnet(traffic_selector_t* ts,
 
 	ts->to_subnet(ts, &net_host, mask);
 	net_chunk = net_host->get_address(net_host);
+	memset(net, 0, sizeof(xfrm_address_t));
 	memcpy(net, net_chunk.ptr, net_chunk.len);
 	net_host->destroy(net_host);
 }
@@ -967,7 +998,9 @@ static void process_acquire(private_kernel_netlink_ipsec_t *this,
 	struct xfrm_user_acquire *acquire;
 	struct rtattr *rta;
 	size_t rtasize;
-	kernel_acquire_data_t data = {};
+	kernel_acquire_data_t data = {
+		.cpu = CPU_ID_MAX,
+	};
 	chunk_t label = chunk_empty;
 	uint32_t reqid = 0;
 	uint8_t proto;
@@ -987,6 +1020,10 @@ static void process_acquire(private_kernel_netlink_ipsec_t *this,
 		{
 			struct xfrm_user_tmpl* tmpl = RTA_DATA(rta);
 			reqid = tmpl->reqid;
+		}
+		if (rta->rta_type == XFRMA_SA_PCPU)
+		{
+			data.cpu = *(uint32_t*)RTA_DATA(rta);
 		}
 #ifdef USE_SELINUX
 		if (rta->rta_type == XFRMA_SEC_CTX)
@@ -1010,12 +1047,12 @@ static void process_acquire(private_kernel_netlink_ipsec_t *this,
 			break;
 		default:
 			/* acquire for AH/ESP only, not for IPCOMP */
-
 			return;
 	}
 	data.src = selector2ts(&acquire->sel, TRUE);
 	data.dst = selector2ts(&acquire->sel, FALSE);
 	data.label = label.len ? sec_label_from_encoding(label) : NULL;
+	data.seq = acquire->seq;
 
 	charon->kernel->acquire(charon->kernel, reqid, &data);
 
@@ -1148,13 +1185,23 @@ static void process_mapping(private_kernel_netlink_ipsec_t *this,
 		dst = xfrm2host(mapping->id.family, &mapping->id.daddr, 0);
 		if (dst)
 		{
-			new = xfrm2host(mapping->id.family, &mapping->new_saddr,
-							mapping->new_sport);
-			if (new)
+			if (!mapping->old_sport)
 			{
-				charon->kernel->mapping(charon->kernel, IPPROTO_ESP, spi, dst,
-										new);
-				new->destroy(new);
+				/* ignore mappings for per-CPU SAs with 0 source port */
+				DBG1(DBG_KNL, "ignore NAT mapping change for per-resource "
+					 "CHILD_SA %N/0x%08x/%H", protocol_id_names, PROTO_ESP,
+					 htonl(spi), dst);
+			}
+			else
+			{
+				new = xfrm2host(mapping->id.family, &mapping->new_saddr,
+								mapping->new_sport);
+				if (new)
+				{
+					charon->kernel->mapping(charon->kernel, IPPROTO_ESP, spi, dst,
+											new);
+					new->destroy(new);
+				}
 			}
 			dst->destroy(dst);
 		}
@@ -1178,6 +1225,9 @@ CALLBACK(receive_events, void,
 		case XFRM_MSG_MAPPING:
 			process_mapping(this, hdr);
 			break;
+		case XFRM_MSG_MIGRATE_STATE:
+			/* ignore these events we receive for our own SA updates */
+			break;
 		default:
 			DBG1(DBG_KNL, "received unknown event from XFRM event "
 				 "socket: %d", hdr->nlmsg_type);
@@ -1188,7 +1238,7 @@ CALLBACK(receive_events, void,
 METHOD(kernel_ipsec_t, get_features, kernel_feature_t,
 	private_kernel_netlink_ipsec_t *this)
 {
-	return KERNEL_ESP_V3_TFC | KERNEL_POLICY_SPI |
+	return KERNEL_ESP_V3_TFC | KERNEL_POLICY_SPI | KERNEL_ACQUIRE_SEQ |
 			(this->sa_lastused ? KERNEL_SA_USE_TIME : 0);
 }
 
@@ -1271,6 +1321,23 @@ static bool add_uint32(struct nlmsghdr *hdr, int buflen,
 					   enum xfrm_attr_type_t type, uint32_t value)
 {
 	uint32_t *xvalue;
+
+	xvalue = netlink_reserve(hdr, buflen, type, sizeof(*xvalue));
+	if (!xvalue)
+	{
+		return FALSE;
+	}
+	*xvalue = value;
+	return TRUE;
+}
+
+/**
+ * Add a uint16 attribute to message
+ */
+static bool add_uint16(struct nlmsghdr *hdr, int buflen,
+					   enum xfrm_attr_type_t type, uint16_t value)
+{
+	uint16_t *xvalue;
 
 	xvalue = netlink_reserve(hdr, buflen, type, sizeof(*xvalue));
 	if (!xvalue)
@@ -1629,22 +1696,20 @@ out:
 }
 
 /**
- * Add a HW offload attribute to the given SA-related message.
+ * Add a HW offload attribute for the given local address to the given
+ * SA-related message.
  */
-static bool add_hw_offload_sa(struct nlmsghdr *hdr, int buflen,
-							  kernel_ipsec_sa_id_t *id,
-							  kernel_ipsec_add_sa_t *data,
+static bool add_hw_offload_sa(struct nlmsghdr *hdr, int buflen, host_t *local,
+							  bool inbound, hw_offload_t hw_offload,
 							  struct xfrm_user_offload **offload)
 {
-	host_t *local = data->inbound ? id->dst : id->src;
-
-	if (!add_hw_offload(hdr, buflen, local, NULL, data->hw_offload, offload))
+	if (!add_hw_offload(hdr, buflen, local, NULL, hw_offload, offload))
 	{
 		return FALSE;
 	}
 	else if (*offload)
 	{
-		(*offload)->flags |= data->inbound ? XFRM_OFFLOAD_INBOUND : 0;
+		(*offload)->flags |= inbound ? XFRM_OFFLOAD_INBOUND : 0;
 	}
 	return TRUE;
 }
@@ -1723,6 +1788,7 @@ METHOD(kernel_ipsec_t, add_sa, status_t,
 			.int_alg = AUTH_UNDEFINED,
 			.tfc = data->tfc,
 			.ipcomp = data->ipcomp,
+			.cpu = data->cpu,
 			.initiator = data->initiator,
 			.inbound = data->inbound,
 			.update = data->update,
@@ -1751,10 +1817,16 @@ METHOD(kernel_ipsec_t, add_sa, status_t,
 	sa->id.proto = id->proto;
 	sa->family = id->src->get_family(id->src);
 	sa->mode = mode2kernel(mode);
+	sa->seq = data->seq;
 
 	if (!data->copy_ecn)
 	{
 		sa->flags |= XFRM_STATE_NOECN;
+	}
+
+	if (data->inbound && data->forward_icmp)
+	{
+		sa->flags |= XFRM_STATE_ICMP;
 	}
 
 	if (data->inbound)
@@ -1796,6 +1868,7 @@ METHOD(kernel_ipsec_t, add_sa, status_t,
 	switch (mode)
 	{
 		case MODE_TUNNEL:
+		case MODE_IPTFS:
 			sa->flags |= XFRM_STATE_AF_UNSPEC;
 			break;
 		case MODE_BEET:
@@ -1803,6 +1876,10 @@ METHOD(kernel_ipsec_t, add_sa, status_t,
 			if (original_mode == MODE_TUNNEL)
 			{	/* don't install selectors for switched SAs.  because only one
 				 * selector can be installed other traffic would get dropped */
+				if (this->sa_unspec_transport)
+				{
+					sa->flags |= XFRM_STATE_AF_UNSPEC;
+				}
 				break;
 			}
 			if (data->src_ts->get_first(data->src_ts,
@@ -2038,6 +2115,15 @@ METHOD(kernel_ipsec_t, add_sa, status_t,
 		 * No. The reason the kernel ignores NAT-OA is that it recomputes
 		 * (or, rather, just ignores) the checksum. If packets pass the IPsec
 		 * checks it marks them "checksum ok" so OA isn't needed. */
+
+		/* if the remote port is set to 0 for UDP-encapsulated per-CPU SAs, we
+		 * increase the threshold for mapping changes as it gets otherwise
+		 * triggered with every packet */
+		if (data->inbound && !id->src->get_port(id->src) &&
+			!add_uint32(hdr, sizeof(request), XFRMA_MTIMER_THRESH, UINT32_MAX))
+		{
+			goto failed;
+		}
 	}
 
 	if (!add_mark(hdr, sizeof(request), id->mark))
@@ -2079,6 +2165,62 @@ METHOD(kernel_ipsec_t, add_sa, status_t,
 				   data->inbound ? XFRM_SA_DIR_IN : XFRM_SA_DIR_OUT))
 	{
 		goto failed;
+	}
+
+	if (data->cpu != CPU_ID_MAX)
+	{
+		if (!add_uint32(hdr, sizeof(request), XFRMA_SA_PCPU, data->cpu))
+		{
+			goto failed;
+		}
+		DBG2(DBG_KNL, "  using CPU ID: %u", data->cpu);
+	}
+
+	if (mode == MODE_IPTFS)
+	{
+		if (data->inbound)
+		{
+			if (!add_uint32(hdr, sizeof(request), XFRMA_IPTFS_DROP_TIME,
+							lib->settings->get_int(lib->settings,
+									"%s.iptfs.drop_time", 1000000, lib->ns)))
+			{
+				goto failed;
+			}
+			if (!add_uint16(hdr, sizeof(request), XFRMA_IPTFS_REORDER_WINDOW,
+							lib->settings->get_int(lib->settings,
+									"%s.iptfs.reorder_window", 3, lib->ns)))
+			{
+				goto failed;
+			}
+		}
+		else
+		{
+			if (!add_uint32(hdr, sizeof(request), XFRMA_IPTFS_INIT_DELAY,
+							lib->settings->get_int(lib->settings,
+									"%s.iptfs.init_delay", 0, lib->ns)))
+			{
+				goto failed;
+			}
+			if (!add_uint32(hdr, sizeof(request), XFRMA_IPTFS_MAX_QSIZE,
+							lib->settings->get_int(lib->settings,
+									"%s.iptfs.max_queue_size", 1024 * 1024, lib->ns)))
+			{
+				goto failed;
+			}
+			if (!add_uint32(hdr, sizeof(request), XFRMA_IPTFS_PKT_SIZE,
+							lib->settings->get_int(lib->settings,
+									"%s.iptfs.packet_size", 0, lib->ns)))
+			{
+				goto failed;
+			}
+			if ((data->iptfs_dont_frag ||
+				 lib->settings->get_bool(lib->settings,
+									"%s.iptfs.dont_fragment", FALSE, lib->ns)) &&
+				!netlink_reserve(hdr, sizeof(request), XFRMA_IPTFS_DONT_FRAG, 0))
+			{
+				goto failed;
+			}
+		}
 	}
 
 	if (id->proto != IPPROTO_COMP)
@@ -2124,7 +2266,9 @@ METHOD(kernel_ipsec_t, add_sa, status_t,
 		}
 
 		DBG2(DBG_KNL, "  HW offload: %N", hw_offload_names, data->hw_offload);
-		if (!add_hw_offload_sa(hdr, sizeof(request), id, data, &offload))
+		if (!add_hw_offload_sa(hdr, sizeof(request),
+							   data->inbound ? id->dst : id->src, data->inbound,
+							   data->hw_offload, &offload))
 		{
 			DBG1(DBG_KNL, "failed to configure HW offload");
 			goto failed;
@@ -2453,6 +2597,180 @@ METHOD(kernel_ipsec_t, del_sa, status_t,
 	}
 }
 
+/**
+ * Migrate an SA if supported by the kernel.
+ */
+static status_t migrate_sa(private_kernel_netlink_ipsec_t *this,
+						   kernel_ipsec_sa_id_t *id,
+						   kernel_ipsec_update_sa_t *data)
+{
+	netlink_buf_t request;
+	struct nlmsghdr *hdr;
+	struct xfrm_user_migrate_state *migrate;
+	struct xfrm_encap_tmpl *encap;
+	struct xfrm_user_offload *offload = NULL;
+	ipsec_mode_t mode = data->mode, original_mode = data->mode;
+	traffic_selector_t *first_src_ts, *first_dst_ts;
+	status_t status = FAILED;
+	char markstr[32] = "";
+
+	/* if IPComp is used, we first migrate the IPComp SA */
+	if (data->cpi)
+	{
+		kernel_ipsec_sa_id_t ipcomp_id = {
+			.src = id->src,
+			.dst = id->dst,
+			.spi = htonl(ntohs(data->cpi)),
+			.proto = IPPROTO_COMP,
+			.mark = id->mark,
+			.if_id = id->if_id,
+		};
+		kernel_ipsec_update_sa_t ipcomp = {
+			.mode = data->mode,
+			.new_src = data->new_src,
+			.new_dst = data->new_dst,
+			.new_reqid = data->new_reqid,
+			.src_ts = data->src_ts,
+			.dst_ts = data->dst_ts,
+		};
+		migrate_sa(this, &ipcomp_id, &ipcomp);
+		mode = MODE_TRANSPORT;
+	}
+
+	memset(&request, 0, sizeof(request));
+	format_mark(markstr, sizeof(markstr), id->mark);
+
+	DBG2(DBG_KNL, "migrating SAD entry with SPI %.8x%s from %#H..%#H to "
+		 "%#H..%#H", ntohl(id->spi), markstr, id->src, id->dst, data->new_src,
+		 data->new_dst);
+
+	hdr = &request.hdr;
+	hdr->nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK;
+	hdr->nlmsg_type = XFRM_MSG_MIGRATE_STATE;
+	hdr->nlmsg_len = NLMSG_LENGTH(sizeof(struct xfrm_user_migrate_state));
+
+	migrate = NLMSG_DATA(hdr);
+	host2xfrm(id->dst, &migrate->id.daddr);
+	migrate->id.spi = id->spi;
+	migrate->id.proto = id->proto;
+	migrate->id.family = id->dst->get_family(id->dst);
+	migrate->old_mark.v = id->mark.value;
+	migrate->old_mark.m = id->mark.mask;
+
+	host2xfrm(data->new_src, &migrate->new_saddr);
+	host2xfrm(data->new_dst, &migrate->new_daddr);
+	migrate->new_reqid = data->new_reqid;
+	migrate->new_family = data->new_dst->get_family(data->new_dst);
+
+	/* set selector using the same condition as in add_sa() */
+	if ((mode == MODE_TRANSPORT || mode == MODE_BEET) &&
+		original_mode != MODE_TUNNEL)
+	{
+		if (data->src_ts->get_first(data->src_ts,
+									(void**)&first_src_ts) == SUCCESS &&
+			data->dst_ts->get_first(data->dst_ts,
+									(void**)&first_dst_ts) == SUCCESS)
+		{
+			migrate->new_sel = ts2selector(first_src_ts, first_dst_ts,
+										   data->interface);
+			if (!this->proto_port_transport)
+			{
+				migrate->new_sel.proto = 0;
+				migrate->new_sel.dport = migrate->new_sel.dport_mask = 0;
+				migrate->new_sel.sport = migrate->new_sel.sport_mask = 0;
+			}
+		}
+	}
+
+	if (data->new_encap)
+	{	/* enable/update encap */
+		encap = netlink_reserve(hdr, sizeof(request), XFRMA_ENCAP,
+								sizeof(*encap));
+		if (!encap)
+		{
+			goto failed;
+		}
+		encap->encap_type = UDP_ENCAP_ESPINUDP;
+		encap->encap_sport = htons(data->new_src->get_port(data->new_src));
+		encap->encap_dport = htons(data->new_dst->get_port(data->new_dst));
+		memset(&encap->encap_oa, 0, sizeof (xfrm_address_t));
+	}
+	else if (data->encap)
+	{	/* disable encap with an empty attribute (encap_type = 0) */
+		encap = netlink_reserve(hdr, sizeof(request), XFRMA_ENCAP,
+								sizeof(*encap));
+		if (!encap)
+		{
+			goto failed;
+		}
+	}
+
+	if (id->proto != IPPROTO_COMP)
+	{
+		if (!add_hw_offload_sa(hdr, sizeof(request),
+							   data->inbound ? data->new_dst : data->new_src,
+							   data->inbound, data->hw_offload, &offload))
+		{
+			DBG1(DBG_KNL, "failed to configure HW offload during migration");
+			goto failed;
+		}
+		/* clear potentially stale offload state when e.g. switching to an
+		 * interface that doesn't support offloading */
+		if (!offload)
+		{
+			migrate->flags |= XFRM_MIGRATE_STATE_CLEAR_OFFLOAD;
+		}
+	}
+
+	status = this->socket_xfrm->send_ack(this->socket_xfrm, hdr);
+
+	if (status != SUCCESS && offload && data->hw_offload == HW_OFFLOAD_AUTO)
+	{
+		DBG1(DBG_KNL, "failed to migrate SA with %N HW offload, trying with "
+			 "%N HW offload", hw_offload_names, HW_OFFLOAD_PACKET,
+			 hw_offload_names, HW_OFFLOAD_CRYPTO);
+		offload->flags &= ~XFRM_OFFLOAD_PACKET;
+		status = this->socket_xfrm->send_ack(this->socket_xfrm, hdr);
+	}
+
+	if (status != SUCCESS)
+	{
+		DBG1(DBG_KNL, "unable to migrate SAD entry with SPI %.8x%s",
+			 ntohl(id->spi), markstr);
+		status = FAILED;
+		goto failed;
+	}
+
+	status = SUCCESS;
+
+failed:
+	return status;
+}
+
+/**
+ * Check if the kernel's lockdown feature is set to "confidentiality", which
+ * means it won't allow userland to access confidential information like IPsec
+ * keys.
+ */
+static bool lockdown_confidentiality()
+{
+	char buf[BUF_LEN];
+	FILE *f;
+	bool locked = FALSE;
+
+	f = fopen("/sys/kernel/security/lockdown", "r");
+	if (f)
+	{
+		if (fgets(buf, sizeof(buf), f) &&
+			strstr(buf, "[confidentiality]"))
+		{
+			locked = TRUE;
+		}
+		fclose(f);
+	}
+	return locked;
+}
+
 METHOD(kernel_ipsec_t, update_sa, status_t,
 	private_kernel_netlink_ipsec_t *this, kernel_ipsec_sa_id_t *id,
 	kernel_ipsec_update_sa_t *data)
@@ -2473,6 +2791,21 @@ METHOD(kernel_ipsec_t, update_sa, status_t,
 	status_t status = FAILED;
 	traffic_selector_t *ts;
 	char markstr[32] = "";
+
+	/* fallback to the old approach if this fails (e.g. because the kernel
+	 * is compiled without the feature) */
+	if (id->proto != IPPROTO_COMP && this->sa_migrate &&
+		migrate_sa(this, id, data) == SUCCESS)
+	{
+		return SUCCESS;
+	}
+
+	if (lockdown_confidentiality())
+	{
+		DBG1(DBG_KNL, "unable to update SAD entry with SPI %.8x due to "
+			 "kernel lockdown, triggering a rekeying", ntohl(id->spi));
+		return NOT_SUPPORTED;
+	}
 
 	/* if IPComp is used, we first update the IPComp SA */
 	if (data->cpi)
@@ -2574,10 +2907,7 @@ METHOD(kernel_ipsec_t, update_sa, status_t,
 	sa = NLMSG_DATA(hdr);
 	memcpy(sa, NLMSG_DATA(out_hdr), sizeof(struct xfrm_usersa_info));
 	sa->family = data->new_dst->get_family(data->new_dst);
-	if (data->new_reqid)
-	{
-		sa->reqid = data->new_reqid;
-	}
+	sa->reqid = data->new_reqid;
 
 	if (!id->src->ip_equals(id->src, data->new_src))
 	{
@@ -2600,6 +2930,9 @@ METHOD(kernel_ipsec_t, update_sa, status_t,
 		{
 			ts->set_address(ts, data->new_dst);
 			ts2subnet(ts, &sa->sel.daddr, &sa->sel.prefixlen_d);
+			/* can't set this for src, otherwise selector2ts() will fail, but
+			 * if the family changes, both addresses need updating anyway */
+			sa->sel.family = data->new_dst->get_family(data->new_dst);
 		}
 		DESTROY_IF(ts);
 	}
@@ -2614,8 +2947,8 @@ METHOD(kernel_ipsec_t, update_sa, status_t,
 			if (rta->rta_type == XFRMA_ENCAP)
 			{	/* update encap tmpl */
 				encap = RTA_DATA(rta);
-				encap->encap_sport = ntohs(data->new_src->get_port(data->new_src));
-				encap->encap_dport = ntohs(data->new_dst->get_port(data->new_dst));
+				encap->encap_sport = htons(data->new_src->get_port(data->new_src));
+				encap->encap_dport = htons(data->new_dst->get_port(data->new_dst));
 			}
 			if (rta->rta_type == XFRMA_OFFLOAD_DEV)
 			{	/* update offload device */
@@ -2655,8 +2988,8 @@ METHOD(kernel_ipsec_t, update_sa, status_t,
 			goto failed;
 		}
 		encap->encap_type = UDP_ENCAP_ESPINUDP;
-		encap->encap_sport = ntohs(data->new_src->get_port(data->new_src));
-		encap->encap_dport = ntohs(data->new_dst->get_port(data->new_dst));
+		encap->encap_sport = htons(data->new_src->get_port(data->new_src));
+		encap->encap_dport = htons(data->new_dst->get_port(data->new_dst));
 		memset(&encap->encap_oa, 0, sizeof (xfrm_address_t));
 	}
 
@@ -2885,7 +3218,7 @@ static void install_route(private_kernel_netlink_ipsec_t *this,
 		policy->route = NULL;
 	}
 
-	DBG2(DBG_KNL, "installing route: %R via %H src %H dev %s", out->dst_ts,
+	DBG2(DBG_KNL, "installing route: %R via %+H src %H dev %s", out->dst_ts,
 		 route->gateway, route->src_ip, route->if_name);
 	switch (charon->kernel->add_route(charon->kernel, route->dst_net,
 									  route->prefixlen, route->gateway,
@@ -2938,11 +3271,22 @@ static status_t add_policy_internal(private_kernel_netlink_ipsec_t *this,
 	policy_info->sel = policy->sel;
 	policy_info->dir = policy->direction;
 
+	if (mapping->pcpu_acquires)
+	{
+		policy_info->flags |= XFRM_POLICY_CPU_ACQUIRE;
+	}
+
 	/* calculate priority based on selector size, small size = high prio */
 	policy_info->priority = mapping->priority;
 	policy_info->action = mapping->type != POLICY_DROP ? XFRM_POLICY_ALLOW
 													   : XFRM_POLICY_BLOCK;
 	policy_info->share = XFRM_SHARE_ANY;
+
+	if (mapping->type == POLICY_IPSEC && policy->direction != POLICY_IN &&
+		mapping->forward_icmp)
+	{
+		policy_info->flags |= XFRM_POLICY_ICMP;
+	}
 
 	/* policies don't expire */
 	policy_info->lft.soft_byte_limit = XFRM_INF;
@@ -2994,8 +3338,9 @@ static status_t add_policy_internal(private_kernel_netlink_ipsec_t *this,
 			tmpl->reqid = ipsec->cfg.reqid;
 			tmpl->id.proto = protos[i].proto;
 			/* in order to match SAs with all matching labels, we can't have the
-			 * SPI in the template */
-			if (policy->direction == POLICY_OUT && !policy->label)
+			 * SPI in the template, similarly for per-CPU policies and sub-SAs */
+			if (policy->direction == POLICY_OUT && !policy->label &&
+				!mapping->pcpu_acquires)
 			{
 				tmpl->id.spi = protos[i].spi;
 			}
@@ -3005,7 +3350,8 @@ static status_t add_policy_internal(private_kernel_netlink_ipsec_t *this,
 							 policy->direction != POLICY_OUT;
 			tmpl->family = ipsec->src->get_family(ipsec->src);
 
-			if (proto_mode == MODE_TUNNEL || proto_mode == MODE_BEET)
+			if (proto_mode == MODE_TUNNEL || proto_mode == MODE_BEET ||
+				proto_mode == MODE_IPTFS)
 			{	/* only for tunnel mode */
 				host2xfrm(ipsec->src, &tmpl->saddr);
 				host2xfrm(ipsec->dst, &tmpl->id.daddr);
@@ -3139,9 +3485,7 @@ METHOD(kernel_ipsec_t, add_policy, status_t,
 	}
 
 	/* cache the assigned IPsec SA */
-	assigned_sa = policy_sa_create(this, id->dir, data->type, data->src,
-								   data->dst, id->src_ts, id->dst_ts, id->mark,
-								   id->if_id, data->hw_offload, data->sa);
+	assigned_sa = policy_sa_create(this, id, data);
 	assigned_sa->auto_priority = get_priority(policy, data->prio, id->interface);
 	assigned_sa->priority = this->get_priority ? this->get_priority(id, data)
 											   : data->manual_prio;
@@ -3374,6 +3718,8 @@ METHOD(kernel_ipsec_t, del_policy, status_t,
 		if (priority == mapping->priority &&
 			auto_priority == mapping->auto_priority &&
 			data->type == mapping->type &&
+			data->pcpu_acquires == mapping->pcpu_acquires &&
+			data->forward_icmp == mapping->forward_icmp &&
 			ipsec_sa_equals(mapping->sa, &assigned_sa))
 		{
 			current->used_by->remove_at(current->used_by, enumerator);
@@ -3884,6 +4230,12 @@ METHOD(kernel_ipsec_t, enable_udp_decap, bool,
 		DBG1(DBG_KNL, "unable to set UDP_ENCAP: %s", strerror(errno));
 		return FALSE;
 	}
+	type = 1;
+	if (setsockopt(fd, SOL_UDP, UDP_GRO, &type, sizeof(type)) < 0)
+	{
+		DBG1(DBG_KNL, "unable to set UDP_GRO: %s", strerror(errno));
+		return FALSE;
+	}
 	return TRUE;
 }
 
@@ -4166,12 +4518,17 @@ static void check_kernel_features(private_kernel_netlink_ipsec_t *this)
 		{
 			case 2:
 			case 3:
-				/* before 6.2 the kernel only provided the last used time for
+				/* before 6.2, the kernel only provided the last used time for
 				 * specific outbound IPv6 SAs */
 				this->sa_lastused = a > 6 || (a == 6 && b >= 2);
+				/* before 6.3, the kernel rejected XFRM_STATE_AF_UNSPEC on
+				 * transport mode SAs */
+				this->sa_unspec_transport = a > 6 || (a == 6 && b >= 3);
 				/* 6.10 added support for SA direction and enforces certain
 				 * flags e.g. 0 replay window for outbound SAs */
 				this->sa_dir = a > 6 || (a == 6 && b >= 10);
+				/* 7.2 added support for SA migration */
+				this->sa_migrate = a > 7 || (a == 7 && b >= 2);
 				break;
 			default:
 				break;
