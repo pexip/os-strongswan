@@ -90,8 +90,8 @@ static void token_event_cb(private_pkcs11_plugin_t *this, pkcs11_library_t *p11,
 			{
 				this->mutex->lock(this->mutex);
 				this->creds->insert_last(this->creds, creds);
-				this->mutex->unlock(this->mutex);
 				lib->credmgr->add_set(lib->credmgr, &creds->set);
+				this->mutex->unlock(this->mutex);
 			}
 		}
 	}
@@ -189,7 +189,6 @@ METHOD(plugin_t, get_features, int,
 {
 	static plugin_feature_t f_hash[] = {
 		PLUGIN_REGISTER(HASHER, pkcs11_hasher_create),
-			PLUGIN_PROVIDE(HASHER, HASH_MD2),
 			PLUGIN_PROVIDE(HASHER, HASH_MD5),
 			PLUGIN_PROVIDE(HASHER, HASH_SHA1),
 			PLUGIN_PROVIDE(HASHER, HASH_SHA256),
@@ -230,8 +229,12 @@ METHOD(plugin_t, get_features, int,
 	};
 	static plugin_feature_t f_pubkey[] = {
 		PLUGIN_REGISTER(PUBKEY, pkcs11_public_key_load, TRUE),
+			PLUGIN_PROVIDE(PUBKEY, KEY_ANY),
 			PLUGIN_PROVIDE(PUBKEY, KEY_RSA),
 			PLUGIN_PROVIDE(PUBKEY, KEY_ECDSA),
+			PLUGIN_PROVIDE(PUBKEY, KEY_ML_DSA_44),
+			PLUGIN_PROVIDE(PUBKEY, KEY_ML_DSA_65),
+			PLUGIN_PROVIDE(PUBKEY, KEY_ML_DSA_87),
 	};
 	static plugin_feature_t f_manager[] = {
 		PLUGIN_CALLBACK((plugin_feature_callback_t)handle_certs, NULL),
@@ -253,8 +256,7 @@ METHOD(plugin_t, get_features, int,
 		if (lib->settings->get_bool(lib->settings,
 								"%s.plugins.pkcs11.use_pubkey", FALSE, lib->ns))
 		{
-			plugin_features_add(f, f_pubkey, countof(f_pubkey) - (use_ecc ? 0 : 1),
-								&count);
+			plugin_features_add(f, f_pubkey, countof(f_pubkey), &count);
 		}
 		if (lib->settings->get_bool(lib->settings,
 								"%s.plugins.pkcs11.use_hasher", FALSE, lib->ns))
@@ -294,7 +296,7 @@ METHOD(plugin_t, destroy, void,
 /*
  * see header file
  */
-plugin_t *pkcs11_plugin_create()
+PLUGIN_DEFINE(pkcs11)
 {
 	private_pkcs11_plugin_t *this;
 

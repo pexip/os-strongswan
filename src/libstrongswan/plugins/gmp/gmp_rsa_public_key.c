@@ -465,7 +465,18 @@ gmp_rsa_public_key_t *gmp_rsa_public_key_load(key_type_t type, va_list args)
 		}
 		break;
 	}
-	if (!e.len || !n.len || (n.ptr[n.len-1] & 0x01) == 0)
+
+	if (!e.ptr || !n.ptr)
+	{
+		return NULL;
+	}
+
+	e = chunk_skip_zero(e);
+	n = chunk_skip_zero(n);
+
+	if (!e.len || !n.len ||
+		e.len > RSA_MAX_PUBEXP_BYTES || n.len > RSA_MAX_PUBKEY_BYTES ||
+		(n.ptr[n.len-1] & 0x01) == 0)
 	{
 		return NULL;
 	}
@@ -496,7 +507,7 @@ gmp_rsa_public_key_t *gmp_rsa_public_key_load(key_type_t type, va_list args)
 
 	this->k = (mpz_sizeinbase(this->n, 2) + 7) / BITS_PER_BYTE;
 
-	if (!mpz_sgn(this->e))
+	if (!mpz_sgn(this->e) || mpz_cmp_ui(this->e, 3) < 0)
 	{
 		destroy(this);
 		return NULL;

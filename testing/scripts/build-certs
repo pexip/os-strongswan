@@ -12,17 +12,46 @@ running_any $STRONGSWANHOSTS && die "Please stop test environment before running
 SRCUID=${SUDO_UID:-$(id -u)}
 SRCGID=${SUDO_GID:-$(id -g)}
 
-check_commands partprobe qemu-img qemu-nbd bindfs
+check_commands blockdev qemu-img qemu-nbd bindfs
 
 load_qemu_nbd
 
 mkdir -p $LOOPDIR
 mkdir -p $IMGDIR
 
+usage() {
+cat << EOF
+Usage:
+  ${0##*/} [--no-guests]
+    --help            (-h)  show usage information
+    --no-guests       (-n)  don't build guest images after generating certificates
+EOF
+}
+
+NO_GUESTS=
+
+while :; do
+	case $1 in
+	-h|--help)
+		usage
+		exit
+		;;
+	-n|--no-guests)
+		NO_GUESTS=1
+		;;
+	*)
+		break
+	esac
+
+	shift
+done
+
 log_action "Connecting root image to NBD device $NBDEV"
 execute "qemu-nbd -c $NBDEV $ROOTIMG"
 do_on_exit qemu-nbd -d $NBDEV
-partprobe $NBDEV
+# wait for disk to become ready with newer QEMU versions
+sleep 1
+blockdev --rereadpt $NBDEV
 
 log_action "Mounting $NBDPARTITION to $LOOPDIR"
 execute "mount $NBDPARTITION $LOOPDIR"
@@ -41,7 +70,7 @@ log_action "Building certificates"
 execute_chroot "/root/testing/scripts/build-certs-chroot"
 
 # rebuild the guest images to generate the CRLs on winnetou
-if [ -z "$2" ]; then
+if [ -z "$NO_GUESTS" ]; then
 	# cleanup before mounting guest images
 	on_exit
 	$DIR/scripts/build-guestimages

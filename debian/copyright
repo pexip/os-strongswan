@@ -5,10 +5,6 @@ Source: http://strongswan.org/
 License: GPL-2+ with OpenSSL exception
 
 Files: *
-License: GPL-2+
-Copyright: Martin Willi, Tobias Brunner, Andreas Steffen
-
-Files: src/*
 Copyright: 2014-2020, Andreas Steffen
            2008, Hal Finney
 License: Expat
@@ -78,13 +74,7 @@ Copyright: 2012, Giuliano Grassi
            2012, Tobias Brunner
 License: GPL-2+
 
-Files: src/libstrongswan/plugins/des/*
-Copyright: 1995-1998, Eric Young <eay@cryptsoft.com>
-License: BSD-Young
-Comment: not compiled since 4-clause BSD is incompatible with GPL
-
-
-Files: src/libstrongswan/plugins/blowfish/*
+Files: src/libstrongswan/plugins/*
 Copyright: 1995-1998, Eric Young <eay@cryptsoft.com>
 License: BSD-Young
 Comment: not compiled since 4-clause BSD is incompatible with GPL
@@ -112,8 +102,7 @@ Files: src/libstrongswan/plugins/openssl/*
 Copyright: 2012, Aleksandr Grinberg
 License: Expat
 
-Files: src/libcharon/plugins/uci/*
-       src/libstrongswan/plugins/padlock/*
+Files: src/libstrongswan/plugins/padlock/*
 Copyright: 2008, Martin Willi
            2008, Thomas Kallenberg
 License: GPL-2+
@@ -229,37 +218,6 @@ Files: conf/*
 Copyright: 2007-2015, Tobias Brunner
 License: GPL-2+
 
-Files: src/libcharon/plugins/eap_tnc/*
-       src/libcharon/plugins/tnc_ifmap/*
-       src/libcharon/plugins/tnc_pdp/*
-       src/libimcv/Android.mk
-       src/libimcv/Makefile.am
-       src/libimcv/imv/*
-       src/libimcv/plugins/imc_hcd/*
-       src/libimcv/plugins/imc_os/*
-       src/libimcv/plugins/imc_scanner/*
-       src/libimcv/plugins/imc_swima/*
-       src/libimcv/plugins/imc_test/*
-       src/libimcv/plugins/imv_attestation/*
-       src/libimcv/plugins/imv_hcd/*
-       src/libimcv/plugins/imv_os/*
-       src/libimcv/plugins/imv_scanner/*
-       src/libimcv/plugins/imv_swima/*
-       src/libimcv/plugins/imv_test/*
-       src/libstrongswan/asn1/oid.c
-       src/libstrongswan/asn1/oid.h
-       src/libtnccs/*
-       src/libtncif/*
-       src/pool/*
-       src/starter/args.h
-       src/starter/keywords.c
-       src/starter/keywords.h
-       src/starter/keywords.h.in
-       src/starter/keywords.txt
-       src/stroke/*
-Copyright: 2001-2017, Andreas Steffen
-License: GPL-2+
-
 Files: src/charon-nm/nm/nm_backend.c
        src/charon-nm/nm/nm_handler.c
        src/libcharon/plugins/stroke/*
@@ -356,6 +314,7 @@ Files: src/charon-nm/nm/nm_creds.c
        src/libcharon/plugins/updown/*
        src/libstrongswan/plugins/aes/aes_plugin.c
        src/libstrongswan/plugins/aes/aes_plugin.h
+       src/libstrongswan/plugins/des/*
        src/libstrongswan/plugins/gmp/gmp_plugin.h
        src/libstrongswan/plugins/gmp/gmp_rsa_private_key.h
        src/libstrongswan/plugins/md4/md4_plugin.c
@@ -518,19 +477,13 @@ Files: scripts/*
        src/libcharon/plugins/forecast/forecast_plugin.h
        src/libcharon/plugins/ha/ha_attribute.c
        src/libcharon/plugins/ha/ha_attribute.h
-       src/libcharon/plugins/ha/ha_cache.c
        src/libcharon/plugins/ha/ha_cache.h
-       src/libcharon/plugins/ha/ha_child.c
        src/libcharon/plugins/ha/ha_child.h
        src/libcharon/plugins/ha/ha_ctl.h
-       src/libcharon/plugins/ha/ha_dispatcher.c
        src/libcharon/plugins/ha/ha_dispatcher.h
-       src/libcharon/plugins/ha/ha_ike.c
        src/libcharon/plugins/ha/ha_ike.h
        src/libcharon/plugins/ha/ha_kernel.c
        src/libcharon/plugins/ha/ha_kernel.h
-       src/libcharon/plugins/ha/ha_message.c
-       src/libcharon/plugins/ha/ha_message.h
        src/libcharon/plugins/ha/ha_plugin.c
        src/libcharon/plugins/ha/ha_plugin.h
        src/libcharon/plugins/ha/ha_segments.c
@@ -852,10 +805,7 @@ Files: scripts/keyid2sql.c
        src/libcharon/plugins/eap_peap/eap_peap_plugin.h
        src/libcharon/plugins/eap_peap/eap_peap_server.c
        src/libcharon/plugins/eap_peap/eap_peap_server.h
-       src/libcharon/plugins/eap_tnc/eap_tnc.c
-       src/libcharon/plugins/eap_tnc/eap_tnc.h
-       src/libcharon/plugins/eap_tnc/eap_tnc_plugin.c
-       src/libcharon/plugins/eap_tnc/eap_tnc_plugin.h
+       src/libcharon/plugins/eap_tnc/*
        src/libcharon/plugins/eap_ttls/eap_ttls.h
        src/libcharon/plugins/eap_ttls/eap_ttls_avp.c
        src/libcharon/plugins/eap_ttls/eap_ttls_avp.h
@@ -865,24 +815,8 @@ Files: scripts/keyid2sql.c
        src/libcharon/plugins/eap_ttls/eap_ttls_plugin.h
        src/libcharon/plugins/eap_ttls/eap_ttls_server.c
        src/libcharon/plugins/eap_ttls/eap_ttls_server.h
-       src/libcharon/plugins/tnc_ifmap/tnc_ifmap_http.c
-       src/libcharon/plugins/tnc_ifmap/tnc_ifmap_http.h
-       src/libcharon/plugins/tnc_ifmap/tnc_ifmap_listener.c
-       src/libcharon/plugins/tnc_ifmap/tnc_ifmap_listener.h
-       src/libcharon/plugins/tnc_ifmap/tnc_ifmap_plugin.c
-       src/libcharon/plugins/tnc_ifmap/tnc_ifmap_plugin.h
-       src/libcharon/plugins/tnc_ifmap/tnc_ifmap_renew_session_job.c
-       src/libcharon/plugins/tnc_ifmap/tnc_ifmap_renew_session_job.h
-       src/libcharon/plugins/tnc_ifmap/tnc_ifmap_soap.c
-       src/libcharon/plugins/tnc_ifmap/tnc_ifmap_soap.h
-       src/libcharon/plugins/tnc_ifmap/tnc_ifmap_soap_msg.c
-       src/libcharon/plugins/tnc_ifmap/tnc_ifmap_soap_msg.h
-       src/libcharon/plugins/tnc_pdp/tnc_pdp.c
-       src/libcharon/plugins/tnc_pdp/tnc_pdp.h
-       src/libcharon/plugins/tnc_pdp/tnc_pdp_connections.c
-       src/libcharon/plugins/tnc_pdp/tnc_pdp_connections.h
-       src/libcharon/plugins/tnc_pdp/tnc_pdp_plugin.c
-       src/libcharon/plugins/tnc_pdp/tnc_pdp_plugin.h
+       src/libcharon/plugins/tnc_ifmap/*
+       src/libcharon/plugins/tnc_pdp/*
        src/libcharon/plugins/vici/vici_cert_info.c
        src/libcharon/plugins/vici/vici_cert_info.h
        src/libcharon/processing/jobs/migrate_job.c
@@ -897,85 +831,21 @@ Files: scripts/keyid2sql.c
        src/libimcv/imcv.h
        src/libimcv/imcv_tests.c
        src/libimcv/imcv_tests.h
-       src/libimcv/imv/_imv_policy
-       src/libimcv/imv/imv_agent.c
-       src/libimcv/imv/imv_agent.h
-       src/libimcv/imv/imv_agent_if.h
-       src/libimcv/imv/imv_database.c
-       src/libimcv/imv/imv_database.h
-       src/libimcv/imv/imv_if.h
-       src/libimcv/imv/imv_lang_string.c
-       src/libimcv/imv/imv_lang_string.h
-       src/libimcv/imv/imv_msg.c
-       src/libimcv/imv/imv_msg.h
-       src/libimcv/imv/imv_os_info.c
-       src/libimcv/imv/imv_os_info.h
-       src/libimcv/imv/imv_policy_manager.c
-       src/libimcv/imv/imv_policy_manager_usage.c
-       src/libimcv/imv/imv_policy_manager_usage.h
-       src/libimcv/imv/imv_reason_string.c
-       src/libimcv/imv/imv_reason_string.h
-       src/libimcv/imv/imv_remediation_string.c
-       src/libimcv/imv/imv_remediation_string.h
-       src/libimcv/imv/imv_session.c
-       src/libimcv/imv/imv_session.h
-       src/libimcv/imv/imv_session_manager.c
-       src/libimcv/imv/imv_session_manager.h
-       src/libimcv/imv/imv_state.h
-       src/libimcv/imv/imv_workitem.c
-       src/libimcv/imv/imv_workitem.h
+       src/libimcv/imv/*
        src/libimcv/ita/*
        src/libimcv/os_info/*
        src/libimcv/pa_tnc/*
-       src/libimcv/plugins/imc_hcd/imc_hcd.c
-       src/libimcv/plugins/imc_hcd/imc_hcd_state.c
-       src/libimcv/plugins/imc_hcd/imc_hcd_state.h
-       src/libimcv/plugins/imc_os/imc_os.c
-       src/libimcv/plugins/imc_os/imc_os_state.c
-       src/libimcv/plugins/imc_os/imc_os_state.h
-       src/libimcv/plugins/imc_scanner/imc_scanner.c
-       src/libimcv/plugins/imc_scanner/imc_scanner_state.c
-       src/libimcv/plugins/imc_scanner/imc_scanner_state.h
-       src/libimcv/plugins/imc_swima/imc_swima.c
-       src/libimcv/plugins/imc_swima/imc_swima_state.c
-       src/libimcv/plugins/imc_swima/imc_swima_state.h
-       src/libimcv/plugins/imc_test/imc_test.c
-       src/libimcv/plugins/imc_test/imc_test_state.c
-       src/libimcv/plugins/imc_test/imc_test_state.h
-       src/libimcv/plugins/imv_attestation/attest.c
-       src/libimcv/plugins/imv_attestation/attest_db.c
-       src/libimcv/plugins/imv_attestation/attest_db.h
-       src/libimcv/plugins/imv_attestation/attest_usage.c
-       src/libimcv/plugins/imv_attestation/attest_usage.h
-       src/libimcv/plugins/imv_attestation/imv_attestation.c
-       src/libimcv/plugins/imv_attestation/imv_attestation_agent.h
-       src/libimcv/plugins/imv_hcd/imv_hcd.c
-       src/libimcv/plugins/imv_hcd/imv_hcd_agent.c
-       src/libimcv/plugins/imv_hcd/imv_hcd_agent.h
-       src/libimcv/plugins/imv_hcd/imv_hcd_state.c
-       src/libimcv/plugins/imv_hcd/imv_hcd_state.h
-       src/libimcv/plugins/imv_os/imv_os.c
-       src/libimcv/plugins/imv_os/imv_os_agent.c
-       src/libimcv/plugins/imv_os/imv_os_agent.h
-       src/libimcv/plugins/imv_os/imv_os_database.c
-       src/libimcv/plugins/imv_os/imv_os_database.h
-       src/libimcv/plugins/imv_os/imv_os_state.c
-       src/libimcv/plugins/imv_os/imv_os_state.h
-       src/libimcv/plugins/imv_scanner/imv_scanner.c
-       src/libimcv/plugins/imv_scanner/imv_scanner_agent.c
-       src/libimcv/plugins/imv_scanner/imv_scanner_agent.h
-       src/libimcv/plugins/imv_scanner/imv_scanner_state.c
-       src/libimcv/plugins/imv_scanner/imv_scanner_state.h
-       src/libimcv/plugins/imv_swima/imv_swima.c
-       src/libimcv/plugins/imv_swima/imv_swima_agent.c
-       src/libimcv/plugins/imv_swima/imv_swima_agent.h
-       src/libimcv/plugins/imv_swima/imv_swima_state.c
-       src/libimcv/plugins/imv_swima/imv_swima_state.h
-       src/libimcv/plugins/imv_test/imv_test.c
-       src/libimcv/plugins/imv_test/imv_test_agent.c
-       src/libimcv/plugins/imv_test/imv_test_agent.h
-       src/libimcv/plugins/imv_test/imv_test_state.c
-       src/libimcv/plugins/imv_test/imv_test_state.h
+       src/libimcv/plugins/imc_hcd/*
+       src/libimcv/plugins/imc_os/*
+       src/libimcv/plugins/imc_scanner/*
+       src/libimcv/plugins/imc_swima/*
+       src/libimcv/plugins/imc_test/*
+       src/libimcv/plugins/imv_attestation/*
+       src/libimcv/plugins/imv_hcd/*
+       src/libimcv/plugins/imv_os/*
+       src/libimcv/plugins/imv_scanner/*
+       src/libimcv/plugins/imv_swima/*
+       src/libimcv/plugins/imv_test/*
        src/libimcv/pts/*
        src/libimcv/pwg/*
        src/libimcv/rest/*
@@ -1029,47 +899,8 @@ Files: scripts/keyid2sql.c
        src/libstrongswan/utils/optionsfrom.c
        src/libstrongswan/utils/optionsfrom.h
        src/libtls/tls_application.h
-       src/libtnccs/plugins/tnc_imc/tnc_imc.c
-       src/libtnccs/plugins/tnc_imc/tnc_imc.h
-       src/libtnccs/plugins/tnc_imc/tnc_imc_manager.h
-       src/libtnccs/plugins/tnc_imc/tnc_imc_plugin.c
-       src/libtnccs/plugins/tnc_imc/tnc_imc_plugin.h
-       src/libtnccs/plugins/tnc_imv/tnc_imv.c
-       src/libtnccs/plugins/tnc_imv/tnc_imv.h
-       src/libtnccs/plugins/tnc_imv/tnc_imv_manager.c
-       src/libtnccs/plugins/tnc_imv/tnc_imv_manager.h
-       src/libtnccs/plugins/tnc_imv/tnc_imv_plugin.c
-       src/libtnccs/plugins/tnc_imv/tnc_imv_plugin.h
-       src/libtnccs/plugins/tnc_imv/tnc_imv_recommendations.c
-       src/libtnccs/plugins/tnc_imv/tnc_imv_recommendations.h
-       src/libtnccs/plugins/tnc_tnccs/tnc_tnccs_manager.c
-       src/libtnccs/plugins/tnc_tnccs/tnc_tnccs_manager.h
-       src/libtnccs/plugins/tnc_tnccs/tnc_tnccs_plugin.c
-       src/libtnccs/plugins/tnc_tnccs/tnc_tnccs_plugin.h
-       src/libtnccs/plugins/tnccs_20/batch/*
-       src/libtnccs/plugins/tnccs_20/messages/*
-       src/libtnccs/plugins/tnccs_20/state_machine/*
-       src/libtnccs/plugins/tnccs_20/tnccs_20.h
-       src/libtnccs/plugins/tnccs_20/tnccs_20_client.c
-       src/libtnccs/plugins/tnccs_20/tnccs_20_client.h
-       src/libtnccs/plugins/tnccs_20/tnccs_20_handler.h
-       src/libtnccs/plugins/tnccs_20/tnccs_20_plugin.c
-       src/libtnccs/plugins/tnccs_20/tnccs_20_plugin.h
-       src/libtnccs/plugins/tnccs_20/tnccs_20_server.c
-       src/libtnccs/plugins/tnccs_20/tnccs_20_server.h
-       src/libtnccs/plugins/tnccs_dynamic/tnccs_dynamic.c
-       src/libtnccs/plugins/tnccs_dynamic/tnccs_dynamic.h
-       src/libtnccs/plugins/tnccs_dynamic/tnccs_dynamic_plugin.c
-       src/libtnccs/plugins/tnccs_dynamic/tnccs_dynamic_plugin.h
-       src/libtnccs/tnc/*
-       src/libtncif/tncif_identity.c
-       src/libtncif/tncif_identity.h
-       src/libtncif/tncif_names.c
-       src/libtncif/tncif_names.h
-       src/libtncif/tncif_pa_subtypes.c
-       src/libtncif/tncif_pa_subtypes.h
-       src/libtncif/tncif_policy.c
-       src/libtncif/tncif_policy.h
+       src/libtnccs/*
+       src/libtncif/*
        src/libtpmtss/plugins/*
        src/libtpmtss/tpm_tss.c
        src/libtpmtss/tpm_tss_quote_info.c
@@ -1082,13 +913,9 @@ Files: scripts/keyid2sql.c
        src/libtpmtss/tpm_tss_tss2_session.c
        src/libtpmtss/tpm_tss_tss2_session.h
        src/pki/est/*
-       src/pool/pool_attributes.c
-       src/pool/pool_attributes.h
+       src/pool/*
        src/sec-updater/*
-       src/stroke/stroke_keywords.c
-       src/stroke/stroke_keywords.h
-       src/stroke/stroke_keywords.h.in
-       src/stroke/stroke_keywords.txt
+       src/stroke/*
        src/sw-collector/*
        src/swanctl/commands/flush_certs.c
        src/swanctl/commands/list_authorities.c
@@ -1113,6 +940,7 @@ Files: conf/format-options.py
        src/libcharon/kernel/kernel_handler.c
        src/libcharon/kernel/kernel_handler.h
        src/libcharon/kernel/kernel_ipsec.c
+       src/libcharon/kernel/kernel_listener.c
        src/libcharon/kernel/kernel_listener.h
        src/libcharon/plugins/android_dns/android_dns_plugin.c
        src/libcharon/plugins/android_dns/android_dns_plugin.h
@@ -1349,7 +1177,7 @@ Files: conf/format-options.py
        src/swanctl/commands/redirect.c
        src/swanctl/commands/rekey.c
        src/xfrmi/*
-Copyright: 2007-2024, Tobias Brunner
+Copyright: 2007-2025, Tobias Brunner
            secunet Security Networks AG
 License: GPL-2+
 
@@ -1390,7 +1218,13 @@ Files: scripts/dh_speed.c
        src/libcharon/plugins/eap_tls/eap_tls.c
        src/libcharon/plugins/farp/farp_listener.c
        src/libcharon/plugins/forecast/forecast_listener.c
+       src/libcharon/plugins/ha/ha_cache.c
+       src/libcharon/plugins/ha/ha_child.c
        src/libcharon/plugins/ha/ha_ctl.c
+       src/libcharon/plugins/ha/ha_dispatcher.c
+       src/libcharon/plugins/ha/ha_ike.c
+       src/libcharon/plugins/ha/ha_message.c
+       src/libcharon/plugins/ha/ha_message.h
        src/libcharon/plugins/ha/ha_socket.c
        src/libcharon/plugins/medcli/medcli_plugin.c
        src/libcharon/plugins/medsrv/medsrv_plugin.c
@@ -1420,6 +1254,7 @@ Files: scripts/dh_speed.c
        src/libcharon/plugins/vici/vici_control.c
        src/libcharon/plugins/vici/vici_message.c
        src/libcharon/plugins/vici/vici_message.h
+       src/libcharon/processing/jobs/acquire_job.c
        src/libcharon/processing/jobs/adopt_children_job.c
        src/libcharon/processing/jobs/delete_child_sa_job.c
        src/libcharon/processing/jobs/delete_child_sa_job.h
@@ -1510,6 +1345,7 @@ Files: scripts/dh_speed.c
        src/libstrongswan/processing/jobs/callback_job.c
        src/libstrongswan/processing/jobs/callback_job.h
        src/libstrongswan/processing/watcher.c
+       src/libstrongswan/selectors/traffic_selector_list.c
        src/libstrongswan/settings/settings.c
        src/libstrongswan/settings/settings.h
        src/libstrongswan/tests/suites/test_array.c
@@ -1568,7 +1404,7 @@ Files: scripts/dh_speed.c
        src/swanctl/commands/list_pools.c
        src/swanctl/swanctl.c
 Copyright: 2005-2015, Martin Willi
-           2007-2024, Tobias Brunner
+           2007-2025, Tobias Brunner
            secunet Security Networks AG
 License: GPL-2+
 
@@ -1576,6 +1412,7 @@ Files: Makefile.in
        conf/Makefile.in
        fuzz/Makefile.in
        init/*
+       m4/*
        man/*
        scripts/Makefile.in
        src/Makefile.in
@@ -1658,7 +1495,6 @@ Files: Makefile.in
        src/libcharon/plugins/systime_fix/Makefile.in
        src/libcharon/plugins/tnc_ifmap/Makefile.in
        src/libcharon/plugins/tnc_pdp/Makefile.in
-       src/libcharon/plugins/uci/Makefile.in
        src/libcharon/plugins/unity/Makefile.in
        src/libcharon/plugins/updown/Makefile.in
        src/libcharon/plugins/vici/Makefile.in
@@ -1756,7 +1592,7 @@ Files: Makefile.in
        src/libtnccs/plugins/tnc_imc/Makefile.in
        src/libtnccs/plugins/tnc_imv/Makefile.in
        src/libtnccs/plugins/tnc_tnccs/Makefile.in
-       src/libtnccs/plugins/tnccs_11/Makefile.in
+       src/libtnccs/plugins/tnccs_11/*
        src/libtnccs/plugins/tnccs_20/Makefile.in
        src/libtnccs/plugins/tnccs_dynamic/Makefile.in
        src/libtncif/Makefile.in
@@ -1777,7 +1613,7 @@ Files: Makefile.in
        src/tpm_extendpcr/Makefile.in
        src/xfrmi/Makefile.in
        testing/Makefile.in
-Copyright: 1994-2021, Free Software Foundation, Inc
+Copyright: 1994-2025, Free Software Foundation, Inc
 License: FSFULLR
 
 Files: .tarball-git-version
@@ -1788,6 +1624,7 @@ Files: .tarball-git-version
        ChangeLog
        Doxyfile.in
        INSTALL
+       LICENSE
        Makefile.am
        NEWS
        README
@@ -1799,7 +1636,10 @@ Files: .tarball-git-version
        init/systemd-starter/strongswan-starter.service.in
        init/systemd/Makefile.am
        init/systemd/strongswan.service.in
-       m4/*
+       m4/macros/add-plugin.m4
+       m4/macros/enable-disable.m4
+       m4/macros/split-package-version.m4
+       m4/macros/with.m4
        man/Makefile.am
        man/ipsec.conf.5.in
        man/ipsec.secrets.5.in
@@ -1893,8 +1733,8 @@ Files: .tarball-git-version
        src/sw-collector/sw_collector_tables.sql
        src/tpm_extendpcr/Makefile.am
        src/xfrmi/Makefile.am
-License: GPL-2+
 Copyright: Martin Willi, Tobias Brunner, Andreas Steffen
+License: GPL-2+
 
 Files: src/libcharon/config/ike_cfg.c
        src/libcharon/config/ike_cfg.h
@@ -1959,7 +1799,7 @@ Files: src/libcharon/config/ike_cfg.c
        src/libstrongswan/utils/identification.h
 Copyright: 2005, Jan Hutter
            2005-2011, Martin Willi
-           2007-2024, Tobias Brunner
+           2007-2025, Tobias Brunner
            secunet Security Networks AG
 License: GPL-2+
 
@@ -2273,14 +2113,6 @@ Files: src/cert-enroll/cert-enroll.in
 Copyright: 2015-2024, Andreas Steffen
 License: Expat
 
-Files: src/libcharon/plugins/vici/python/*
-Copyright: 2015, Björn Schuberg
-           2015, Martin Willi
-           2015, Tobias Brunner
-License: Expat
-Comment: No explicit license found, using license(s) from:
- src/libcharon/plugins/vici/python/LICENSE
-
 Files: src/charon-cmd/charon-cmd.c
        src/charon-systemd/charon-systemd.c
        src/charon/charon.c
@@ -2319,29 +2151,7 @@ Copyright: 2005-2010, Andreas Steffen <andreas.steffen@strongswan.org>
            2003-2004, Tuomo Soini
 License: GPL-2+
 
-Files: src/libstrongswan/plugins/test_vectors/test_vectors/aes_cbc.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/aes_xcbc.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/chacha20poly1305.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/fips_prf.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/md2.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/md5.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/md5_hmac.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/rng.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/sha1.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/sha1_hmac.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/sha2.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/sha2_hmac.c
-Copyright: 2009-2015, Martin Willi
-           secunet Security Networks AG
-License: GPL-2
-
-Files: src/libcharon/plugins/uci/uci_config.h
-       src/libcharon/plugins/uci/uci_control.c
-       src/libcharon/plugins/uci/uci_creds.h
-       src/libcharon/plugins/uci/uci_parser.c
-       src/libcharon/plugins/uci/uci_parser.h
-       src/libcharon/plugins/uci/uci_plugin.h
-       src/libstrongswan/plugins/padlock/padlock_aes_crypter.c
+Files: src/libstrongswan/plugins/padlock/padlock_aes_crypter.c
        src/libstrongswan/plugins/padlock/padlock_aes_crypter.h
        src/libstrongswan/plugins/padlock/padlock_sha1_hasher.c
        src/libstrongswan/plugins/padlock/padlock_sha1_hasher.h
@@ -2349,20 +2159,6 @@ Copyright: 2008, Martin Willi
            2008, Thomas Kallenberg
            secunet Security Networks AG
 License: GPL-2+
-
-Files: src/libstrongswan/plugins/test_vectors/test_vectors/3des_cbc.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/camellia_cbc.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/cast.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/des.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/idea.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/md4.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/null.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/rc5.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/serpent_cbc.c
-       src/libstrongswan/plugins/test_vectors/test_vectors/twofish_cbc.c
-Copyright: 2009, Andreas Steffen
-           secunet Security Networks AG
-License: GPL-2
 
 Files: src/libstrongswan/plugins/botan/botan_ec_diffie_hellman.c
        src/libstrongswan/plugins/botan/botan_ec_diffie_hellman.h
@@ -2389,7 +2185,7 @@ Files: src/libcharon/config/child_cfg.c
 Copyright: 2015-2024, Andreas Steffen
            2005, Jan Hutter
            2005-2010, Martin Willi
-           2008-2024, Tobias Brunner
+           2008-2025, Tobias Brunner
            secunet Security Networks AG
 License: GPL-2+
 
@@ -2414,7 +2210,7 @@ Files: src/libstrongswan/plugins/botan/botan_kdf.c
        src/libstrongswan/plugins/wolfssl/wolfssl_kdf.h
        src/libstrongswan/plugins/wolfssl/wolfssl_kem.c
        src/libstrongswan/plugins/wolfssl/wolfssl_kem.h
-Copyright: 2022-2024, Tobias Brunner, codelabs GmbH
+Copyright: 2022-2025, Tobias Brunner, codelabs GmbH
 License: Expat
 
 Files: src/libstrongswan/plugins/botan/botan_ed_private_key.c
@@ -2448,24 +2244,29 @@ Copyright: 2008, Martin Willi
            secunet Security Networks AG
 License: GPL-2+
 
-Files: src/libstrongswan/plugins/test_vectors/test_vectors/aes_cfb.c
+Files: src/libstrongswan/plugins/test_vectors/test_vectors/3des_cbc.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/aes_cfb.c
        src/libstrongswan/plugins/test_vectors/test_vectors/aes_ecb.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/camellia_cbc.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/cast.c
        src/libstrongswan/plugins/test_vectors/test_vectors/chacha20_xof.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/des.c
        src/libstrongswan/plugins/test_vectors/test_vectors/drbg_ctr.c
        src/libstrongswan/plugins/test_vectors/test_vectors/drbg_hmac.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/idea.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/md4.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/null.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/rc5.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/serpent_cbc.c
        src/libstrongswan/plugins/test_vectors/test_vectors/sha3.c
        src/libstrongswan/plugins/test_vectors/test_vectors/sha3_shake.c
-Copyright: 2015-2021, Andreas Steffen
+       src/libstrongswan/plugins/test_vectors/test_vectors/twofish_cbc.c
+Copyright: 2009-2021, Andreas Steffen
            secunet Security Networks AG
 License: GPL-2
 
-Files: src/libtnccs/plugins/tnccs_11/batch/tnccs_batch.c
-       src/libtnccs/plugins/tnccs_11/messages/imc_imv_msg.c
-       src/libtnccs/plugins/tnccs_11/messages/tnccs_error_msg.c
-       src/libtnccs/plugins/tnccs_11/messages/tnccs_msg.c
-       src/libtnccs/plugins/tnccs_11/messages/tnccs_preferred_language_msg.c
-       src/libtnccs/plugins/tnccs_11/messages/tnccs_reason_strings_msg.c
-       src/libtnccs/plugins/tnccs_11/messages/tnccs_recommendation_msg.c
+Files: src/libtnccs/plugins/tnccs_11/batch/*
+       src/libtnccs/plugins/tnccs_11/messages/*
 Copyright: 2010, Andreas Steffen
            2006, Mike McCauley <mikem@open.com.au>
 License: GPL-2+
@@ -2508,12 +2309,24 @@ Copyright: 2018, Konstantinos Kolelis
            2018, René Korthaus
 License: Expat
 
-Files: src/libstrongswan/plugins/test_vectors/test_vectors/aes_ccm.c
+Files: src/libstrongswan/plugins/test_vectors/test_vectors/aes_cbc.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/aes_ccm.c
        src/libstrongswan/plugins/test_vectors/test_vectors/aes_ctr.c
        src/libstrongswan/plugins/test_vectors/test_vectors/aes_gcm.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/aes_xcbc.c
        src/libstrongswan/plugins/test_vectors/test_vectors/camellia_ctr.c
        src/libstrongswan/plugins/test_vectors/test_vectors/camellia_xcbc.c
-Copyright: 2010, Martin Willi
+       src/libstrongswan/plugins/test_vectors/test_vectors/chacha20poly1305.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/fips_prf.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/md2.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/md5.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/md5_hmac.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/rng.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/sha1.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/sha1_hmac.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/sha2.c
+       src/libstrongswan/plugins/test_vectors/test_vectors/sha2_hmac.c
+Copyright: 2009-2015, Martin Willi
            secunet Security Networks AG
 License: GPL-2
 
@@ -2525,15 +2338,6 @@ Files: src/libstrongswan/crypto/nonce_gen.h
 Copyright: 2012, Adrian-Ken Rueegsegger
            secunet Security Networks AG
 License: GPL-2+
-
-Files: src/libstrongswan/plugins/blowfish/bf_enc.c
-       src/libstrongswan/plugins/blowfish/bf_pi.h
-       src/libstrongswan/plugins/blowfish/bf_skey.c
-       src/libstrongswan/plugins/blowfish/blowfish.h
-       src/libstrongswan/plugins/blowfish/blowfish_crypter.c
-Copyright: 1995-1998, Eric Young <eay@cryptsoft.com>
-License: SSLeay
-Comment: not compiled since 4-clause BSD is incompatible with GPL
 
 Files: src/pki/commands/scep.c
        src/pki/commands/scepca.c
@@ -2556,7 +2360,6 @@ License: GPL-2+
 
 Files: src/libradius/radius_config.c
        src/libradius/radius_config.h
-       src/libradius/radius_socket.c
        src/libradius/radius_socket.h
 Copyright: 2010, Martin Willi
            2015, Thom Troy
@@ -2586,8 +2389,65 @@ Files: compile
 Copyright: 1996-2021, Free Software Foundation, Inc
 License: GPL-2+ with AutoConf exception
 
-Files: src/libstrongswan/plugins/curve25519/ref10/*
-Copyright: 2016, Andreas Steffen
+Files: src/libcharon/plugins/eap_tnc/Makefile.am
+       src/libcharon/plugins/tnc_ifmap/Makefile.am
+       src/libcharon/plugins/tnc_pdp/Makefile.am
+       src/libimcv/Android.mk
+       src/libimcv/Makefile.am
+       src/libimcv/imv/data.sql
+       src/libimcv/imv/tables-mysql.sql
+       src/libimcv/imv/tables.sql
+       src/libimcv/plugins/imc_hcd/Makefile.am
+       src/libimcv/plugins/imc_os/Makefile.am
+       src/libimcv/plugins/imc_scanner/Makefile.am
+       src/libimcv/plugins/imc_swima/Makefile.am
+       src/libimcv/plugins/imc_swima/strongswan.org__strongSwan-6-0-2.swidtag
+       src/libimcv/plugins/imc_swima/strongswan.org__strongSwan.swidtag.in
+       src/libimcv/plugins/imc_test/Makefile.am
+       src/libimcv/plugins/imv_attestation/Makefile.am
+       src/libimcv/plugins/imv_attestation/build-database.sh
+       src/libimcv/plugins/imv_hcd/Makefile.am
+       src/libimcv/plugins/imv_os/Makefile.am
+       src/libimcv/plugins/imv_scanner/Makefile.am
+       src/libimcv/plugins/imv_swima/Makefile.am
+       src/libimcv/plugins/imv_test/Makefile.am
+       src/libstrongswan/asn1/oid.c
+       src/libstrongswan/asn1/oid.h
+       src/libstrongswan/plugins/curve25519/ref10/*
+       src/libtnccs/Android.mk
+       src/libtnccs/Makefile.am
+       src/libtnccs/plugins/tnc_imc/Makefile.am
+       src/libtnccs/plugins/tnc_imv/Makefile.am
+       src/libtnccs/plugins/tnc_tnccs/Makefile.am
+       src/libtnccs/plugins/tnccs_11/Makefile.am
+       src/libtnccs/plugins/tnccs_11/batch/tnccs_batch.h
+       src/libtnccs/plugins/tnccs_11/messages/imc_imv_msg.h
+       src/libtnccs/plugins/tnccs_11/messages/tnccs_error_msg.h
+       src/libtnccs/plugins/tnccs_11/messages/tnccs_msg.h
+       src/libtnccs/plugins/tnccs_11/messages/tnccs_preferred_language_msg.h
+       src/libtnccs/plugins/tnccs_11/messages/tnccs_reason_strings_msg.h
+       src/libtnccs/plugins/tnccs_11/messages/tnccs_recommendation_msg.h
+       src/libtnccs/plugins/tnccs_11/messages/tnccs_tncs_contact_info_msg.c
+       src/libtnccs/plugins/tnccs_11/messages/tnccs_tncs_contact_info_msg.h
+       src/libtnccs/plugins/tnccs_11/tnccs_11.c
+       src/libtnccs/plugins/tnccs_11/tnccs_11.h
+       src/libtnccs/plugins/tnccs_11/tnccs_11_plugin.c
+       src/libtnccs/plugins/tnccs_11/tnccs_11_plugin.h
+       src/libtnccs/plugins/tnccs_20/Makefile.am
+       src/libtnccs/plugins/tnccs_dynamic/Makefile.am
+       src/libtncif/Android.mk
+       src/libtncif/Makefile.am
+       src/pool/Makefile.am
+       src/pool/mysql.sql
+       src/pool/sqlite.sql
+       src/starter/args.h
+       src/starter/keywords.c
+       src/starter/keywords.h
+       src/starter/keywords.h.in
+       src/starter/keywords.txt
+       src/stroke/Android.mk
+       src/stroke/Makefile.am
+Copyright: 2003-2017, Andreas Steffen
 License: GPL-2+
 Comment: No explicit license found, using license(s) from:
  COPYING
@@ -2599,7 +2459,7 @@ Files: src/libcharon/plugins/vici/vici_config.c
 Copyright: 2015-2019, Andreas Steffen
            2014, Martin Willi
            2014, Timo Teräs <timo.teras@iki.fi>
-           2015-2020, Tobias Brunner
+           2015-2024, Tobias Brunner
            secunet Security Networks AG
 License: Expat or GPL-2+
 
@@ -2684,7 +2544,7 @@ Copyright: 2005-2011, Trusted Computing Group, Inc
 License: BSD-3-clause
 
 Files: m4/config/*
-Copyright: 2004-2015, Free Software
+Copyright: 2004-2022, Free Software
 License: FSFULLR
 
 Files: src/libcharon/kernel/kernel_ipsec.h
@@ -2693,7 +2553,7 @@ Copyright: 2016, Andreas Steffen
            2006, Daniel Roethlisberger
            2005, Jan Hutter
            2005-2008, Martin Willi
-           2006-2023, Tobias Brunner
+           2006-2025, Tobias Brunner
            secunet Security Networks AG
 License: GPL-2+
 
@@ -2703,7 +2563,7 @@ Copyright: 2006, Daniel Roethlisberger
            2005, Jan Hutter
            2005-2009, Martin Willi
            2016, Thomas Egerer
-           2006-2017, Tobias Brunner
+           2006-2025, Tobias Brunner
            secunet Security Networks AG
 License: Expat or GPL-2+
 
@@ -2745,14 +2605,6 @@ Files: src/libcharon/sa/ikev2/task_manager_v2.c
 Copyright: 2023, Andreas Steffen, strongSec GmbH
            2007-2010, Martin Willi
            2007-2019, Tobias Brunner
-           secunet Security Networks AG
-License: GPL-2+
-
-Files: src/libcharon/plugins/uci/uci_config.c
-       src/libcharon/plugins/uci/uci_creds.c
-Copyright: 2008, Martin Willi
-           2008, Thomas Kallenberg
-           2008, Tobias Brunner
            secunet Security Networks AG
 License: GPL-2+
 
@@ -2841,8 +2693,7 @@ Copyright: 2012-2013, Tobias Brunner
            secunet Security Networks AG
 License: GPL-2
 
-Files: src/libstrongswan/plugins/openssl/openssl_kem.c
-       src/libstrongswan/plugins/openssl/openssl_kem.h
+Files: src/libstrongswan/plugins/openssl/openssl_kem.h
 Copyright: 2024, Gerardo Ravago
            secunet Security Networks AG
 License: GPL-2+
@@ -2857,12 +2708,6 @@ Files: src/starter/invokecharon.c
        src/starter/invokecharon.h
 Copyright: 2006, Martin Willi
            2001-2002, Mathieu Lafon
-License: GPL-2+
-
-Files: src/libcharon/plugins/uci/uci_control.h
-       src/libcharon/plugins/uci/uci_plugin.c
-Copyright: 2008, Thomas Kallenberg
-           secunet Security Networks AG
 License: GPL-2+
 
 Files: src/libstrongswan/networking/streams/stream_service_systemd.c
@@ -3095,9 +2940,10 @@ Copyright: 2000-2008, Andreas Steffen
 License: GPL-2+
 
 Files: src/libcharon/plugins/eap_radius/eap_radius_plugin.c
-Copyright: 2009, Martin Willi
+       src/libradius/radius_socket.c
+Copyright: 2009-2010, Martin Willi
            2015, Thom Troy
-           2013, Tobias Brunner
+           2013-2025, Tobias Brunner
            secunet Security Networks AG
 License: Expat or GPL-2+
 
@@ -3111,12 +2957,16 @@ License: GPL-2+
 Files: src/libcharon/sa/child_sa.h
 Copyright: 2006, Daniel Roethlisberger
            2006-2008, Martin Willi
-           2006-2023, Tobias Brunner
+           2006-2025, Tobias Brunner
            secunet Security Networks AG
 License: GPL-2+
 
-Files: src/libstrongswan/plugins/blowfish/bf_locl.h
-Copyright: 1995-1997, Eric Young <eay@cryptsoft.com>
+Files: src/libstrongswan/plugins/blowfish/bf_enc.c
+       src/libstrongswan/plugins/blowfish/bf_pi.h
+       src/libstrongswan/plugins/blowfish/bf_skey.c
+       src/libstrongswan/plugins/blowfish/blowfish.h
+       src/libstrongswan/plugins/blowfish/blowfish_crypter.c
+Copyright: 1995-1998, Eric Young <eay@cryptsoft.com>
 License: SSLeay
 
 Files: src/libstrongswan/plugins/wolfssl/wolfssl_plugin.c
@@ -3125,7 +2975,7 @@ Copyright: 2021, Andreas Steffen, strongSec GmbH
            2019-2024, Tobias Brunner, codelabs GmbH
 License: Expat
 
-Files: src/libcharon/plugins/vici/python/LICENSE
+Files: src/libcharon/plugins/vici/python/*
 Copyright: 2015, Björn Schuberg
            2015, Martin Willi
            2015, Tobias Brunner
@@ -3197,11 +3047,6 @@ Copyright: 2006-2007, Martin Willi
            secunet Security Networks AG
 License: GPL-2+
 
-Files: ltmain.sh
-Copyright: 2004-2021, Bootstrap Authors
-           1996-2022, Free Software Foundation, Inc
-License: GPL-2+ with LibTool exception
-
 Files: src/libstrongswan/settings/settings_parser.c
 Copyright: 1984-2021, Free Software Foundation
            2014-2018, Tobias Brunner
@@ -3271,12 +3116,35 @@ Copyright: 1989-1991, Free Software Foundation, Inc
 License: GPL-2+
 
 Files: src/libstrongswan/settings/settings_parser.h
+       src/starter/parser/parser.h
 Copyright: 1984-2021, Free Software Foundation
 License: GPL-3+ with Bison exception
 
-Files: src/starter/parser/parser.h
-Copyright: 1984-2021, Free Software Foundation
-License: GPL-3+ with Bison exception
+Files: m4/config/ltoptions.m4
+       m4/config/lt~obsolete.m4
+Copyright: 2004-2022, Free
+License: FSFULLR
+
+Files: src/libstrongswan/plugins/blowfish/bf_locl.h
+Copyright: 1995-1997, Eric Young <eay@cryptsoft.com>
+License: SSLeay
+
+Files: aclocal.m4
+Copyright: 2012-2015, Dan Nicholson <dbn.lists@gmail.com>
+           1996-2021, Free Software Foundation, Inc
+           2004, Scott James Remnant <scott@netsplit.com>
+License: FSFULLR or GPL-2+ with AutoConf exception
+
+Files: src/libstrongswan/plugins/openssl/openssl_kem.c
+Copyright: 2024, Gerardo Ravago
+           2025, Tobias Brunner
+           secunet Security Networks AG
+License: GPL-2+
+
+Files: ltmain.sh
+Copyright: 2004-2021, Bootstrap Authors
+           1996-2022, Free Software Foundation, Inc
+License: GPL-2+ with LibTool exception
 
 Files: debian/*
 Copyright: 2006-2011, Rene Mayrhofer <rene@mayrhofer.eu.org>
@@ -3289,37 +3157,34 @@ Files: debian/usr.lib.ipsec.charon
        debian/usr.sbin.charon-systemd
 Copyright: 2014-2016, Canonical Ltd
 License: GPL-2+
-Comment: No explicit license found, using license(s) from:
- COPYING
- LICENSE
-
-Files: debian/po/fi.po
-Copyright: 2009, Esko Arajärvi <edu@iki.fi>
-License: GPL-2+
-
-Files: debian/po/pl.po
-Copyright: Michał Kułach <michal.kulach@gmail.com>
-License: GPL-2+
-
-Files: debian/po/ca.po
-Copyright: 2025, Carles Pina i Estany <cpina@debian.org>
-License: GPL-2+
-
-Files: debian/po/vi.po
-Copyright: 2005-2010, Clytie Siddall <clytie@riverland.net.au>
-License: GPL-2+
 
 Files: debian/po/sv.po
 Copyright: 2013, Martin Bagge <brother@bsnet.se>
 License: GPL-2+
 
-Files: debian/po/da.po
-Copyright: 2010, 2013, Joe Hansen (joedalton2@yahoo.dk)
+Files: debian/po/ca.po
+Copyright: 2024 poc senderi <pocsenderi@protonmail.com>
+           2025 Carles Pina i Estany <cpina@debian.org>
 License: GPL-2+
+
+Files: debian/po/fi.po
+       debian/po/pl.po
+Copyright: 2009-2010, This file is distributed under the same license as the strongswan package
+License: GPL-2+
+Comment: No explicit license found, using license(s) from:
+ COPYING
+ LICENSE
 
 Files: debian/po/fr.po
 Copyright: 2005-2007, Christian Perrier <bubulle@debian.org>
 License: GPL-2+
+
+Files: debian/po/da.po
+Copyright: 2010, strongswan & nedenstående oversættere
+License: GPL-2+
+Comment: No explicit license found, using license(s) from:
+ COPYING
+ LICENSE
 
 License: BSD-3-clause
  Redistribution and use in source and binary forms, with or without
@@ -3399,6 +3264,10 @@ License: BSD-Young
  copied and put under another distribution licence
  [including the GNU General Public License.]
 
+License: CC0
+ On Debian systems, the complete text of the Creative Commons licence can be
+ found in `/usr/share/common-licenses/CC-1.0'.
+
 License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a copy
  of this software and associated documentation files (the "Software"), to deal
@@ -3418,35 +3287,34 @@ License: Expat
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
  THE SOFTWARE.
 
+License: FSFUL
+ This file is free software; The Free Software Foundation gives unlimited
+ permission to copy, distribute and modify it.
+
+License: FSFULLR
+ This file is free software; the Free Software Foundation gives unlimited
+ permission to copy and/or distribute it, with or without modifications, as
+ long as this notice is preserved.
+ .
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY, to the extent permitted by law; without
+ even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+ PARTICULAR PURPOSE.
+
 License: GPL
  On Debian systems, the complete text of the GNU General
  Public License can be found in
  `/usr/share/common-licenses/GPL'.
-
-License: GPL-2+
- On Debian systems, the complete text of the GNU General
- Public License version 2 can be found in
- `/usr/share/common-licenses/GPL-2'.
 
 License: GPL-2
  On Debian systems, the complete text of the GNU General
  Public License version 2 can be found in
  `/usr/share/common-licenses/GPL-2'.
 
-License: GPL-2+ with LibTool exception
- GNU Libtool is free software; you can redistribute it and/or modify it under
- the terms of the GNU General Public License as published by the Free Software
- Foundation; either version 2 of of the License, or (at your option) any later
- version.
- .
- As a special exception to the GNU General Public License, if you distribute
- this file as part of a program or library that is built using GNU Libtool, you
- may include this file under the  same distribution terms that you use for the
- rest of that program.
- .
- GNU Libtool is distributed in the hope that it will be useful, but WITHOUT ANY
- WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
- A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+License: GPL-2+
+ On Debian systems, the complete text of the GNU General
+ Public License version 2 can be found in
+ `/usr/share/common-licenses/GPL-2'.
 
 License: GPL-2+ with AutoConf exception
  This program is free software; you can redistribute it and/or modify it under
@@ -3465,6 +3333,21 @@ License: GPL-2+ with AutoConf exception
  this file as part of a program that contains a configuration script generated
  by Autoconf, you may include it under the same distribution terms that you use
  for the rest of that program.
+
+License: GPL-2+ with LibTool exception
+ GNU Libtool is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free Software
+ Foundation; either version 2 of of the License, or (at your option) any later
+ version.
+ .
+ As a special exception to the GNU General Public License, if you distribute
+ this file as part of a program or library that is built using GNU Libtool, you
+ may include this file under the  same distribution terms that you use for the
+ rest of that program.
+ .
+ GNU Libtool is distributed in the hope that it will be useful, but WITHOUT ANY
+ WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
+ A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
 
 License: GPL-3+ with AutoConf exception
  This file is free software; you can redistribute it and/or modify it under the
@@ -3521,24 +3404,6 @@ License: MIT
  WITHOUT ANY WARRANTY, to the extent permitted by law; without even
  the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR
  PURPOSE.
-
-License: CC0
- On Debian systems, the complete text of the Creative Commons licence can be
- found in `/usr/share/common-licenses/CC-1.0'.
-
-License: FSFULLR
- This file is free software; the Free Software Foundation gives unlimited
- permission to copy and/or distribute it, with or without modifications, as
- long as this notice is preserved.
- .
- This program is distributed in the hope that it will be useful,
- but WITHOUT ANY WARRANTY, to the extent permitted by law; without
- even the implied warranty of MERCHANTABILITY or FITNESS FOR A
- PARTICULAR PURPOSE.
-
-License: FSFUL
- This file is free software; The Free Software Foundation gives unlimited
- permission to copy, distribute and modify it.
 
 License: SSLeay
  This library is free for commercial and non-commercial use as long as the

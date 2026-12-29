@@ -32,6 +32,16 @@ in the
 section.
 
 .TP
+.BR charon.accept_crls " [no]"
+Whether to accept CRLs in CERT payloads sent by the peer. Be aware that enabling
+this option suppresses CRL fetches if a valid CRL is received. If no newer CRL
+is cached locally already, this can allow a peer to prolong its own revocation
+by sending a CRL that's still valid but doesn't list its certificate. Since
+strongSwan doesn't send CRLs in CERT payloads, this should only be enabled if
+connecting to a peer that does and CRLs are strictly required but no CRL
+distribution points are available/reachable.
+
+.TP
 .BR charon.accept_private_algs " [no]"
 Deliberately violate the IKE standard's requirement and allow the use of private
 algorithm identifiers, even if the peer implementation is unknown.
@@ -291,7 +301,29 @@ Timeout in seconds for connecting IKE_SAs (also see IKE_SA_INIT DROPPING).
 
 .TP
 .BR charon.hash_and_url " [no]"
-Enable hash and URL support.
+Enable hash and URL support. URLs are only accepted for fetching certificates if
+allowed_urls contains at least one valid prefix.
+
+.TP
+.BR charon.hash_and_url.allowed_urls " []"
+Comma\-separated list of URL prefixes allowed for hash and URL (each must end
+with a slash). No URLs are accepted unless this contains at least one valid
+prefix.
+
+.TP
+.BR charon.hash_and_url.max_size " [20480]"
+Maximum certificate size in bytes accepted for hash and URL (0 for no limit).
+
+.TP
+.BR charon.hash_and_url.redir " [0]"
+Maximum number of HTTP redirects followed for hash and URL (target URIs are not
+re\-checked against allowed_urls, so only allow redirects if the allowed prefixes
+are fully trusted).
+
+.TP
+.BR charon.hash_and_url.timeout " [10s]"
+Timeout enforced when fetching certificates via hash and URL (0 to wait
+indefinitely).
 
 .TP
 .BR charon.host_resolver.max_threads " [3]"
@@ -412,6 +444,52 @@ is specified this option has no effect.
 .BR charon.interfaces_use " []"
 A comma\-separated list of network interfaces that should be used by charon. All
 other interfaces are ignored.
+
+.TP
+.B charon.iptfs
+.br
+Global settings for IP\-TFS (RFC 9347). The Linux kernel supports this mode since
+6.14. However, it currently only supports aggregation/fragmentation of tunneled
+IP packets in ESP/AGGFRAG packets. It doesn't yet support other IP\-TFS features
+like sending packets at a constant rate or congestion control.
+
+.TP
+.BR charon.iptfs.accept_fragments " [yes]"
+Whether fragments of inner packets across multiple AGGFRAG payloads are
+accepted. This is an IKEv2 option, so if the peer doesn't adhere to this request
+and still sends such fragments, they will be processed by the kernel.
+
+.TP
+.BR charon.iptfs.dont_frag " [no]"
+Force disabling fragmenting inner packets across multiple AGGFRAG payloads when
+sending outbound traffic (fragmentation is automatically disabled if the peer
+indicates that it doesn't support handling such packets).
+
+.TP
+.BR charon.iptfs.drop_time " [1000000]"
+Time in microseconds to wait for out\-of\-order packets when processing inbound
+traffic.
+
+.TP
+.BR charon.iptfs.init_delay " [0]"
+Time in microseconds to wait for subsequent packets to aggregate together when
+sending outbound traffic. Only relevant if no packets are already queued to be
+sent.
+
+.TP
+.BR charon.iptfs.max_queue_size " [1048576]"
+Maximum number of bytes allowed to be queued for sending on the tunnel (default
+1 MiB). If the queue is full, packets are dropped.
+
+.TP
+.BR charon.iptfs.packet_size " [0]"
+Maximum outer packet size (layer 3) when sending packets. The default of 0 will
+use the PMTU as packet size. Note that the kernel currently doesn't pad smaller
+packets.
+
+.TP
+.BR charon.iptfs.reorder_window " [3]"
+Number of packets that may arrive out of order when processing inbound traffic.
 
 .TP
 .BR charon.keep_alive " [20s]"
@@ -556,6 +634,16 @@ Otherwise, and if supported by Botan, rng_t implementations provided by other
 loaded plugins will be used as RNG.
 
 .TP
+.BR charon.plugins.botan.rng.strong " [user-threadsafe]"
+Name of the Botan RNG instance to use for RNG_STRONG and RNG_WEAK quality (e.g.
+user, user\-threadsafe or system).
+
+.TP
+.BR charon.plugins.botan.rng.true " [system]"
+Name of the Botan RNG instance to use for RNG_TRUE quality (e.g. user,
+user\-threadsafe or system).
+
+.TP
 .BR charon.plugins.bypass-lan.interfaces_ignore " []"
 A comma\-separated list of network interfaces for which connected subnets should
 be ignored, if
@@ -617,9 +705,9 @@ Hashing algorithm to fingerprint coupled certificates.
 Maximum number of coupling entries to create.
 
 .TP
-.BR charon.plugins.curl.redir " [-1]"
+.BR charon.plugins.curl.redir " [10]"
 Maximum number of redirects followed by the plugin, set to 0 to disable
-following redirects, set to \-1 for no limit.
+following redirects.
 
 .TP
 .BR charon.plugins.curl.tls_backend " []"
@@ -680,14 +768,6 @@ Enable fetching of CERT RRs via DNS.
 .BR charon.plugins.drbg.max_drbg_requests " [4294967294]"
 Number of pseudo\-random bit requests from the DRBG before an automatic reseeding
 occurs.
-
-.TP
-.BR charon.plugins.duplicheck.enable " [yes]"
-Enable duplicheck plugin (if loaded).
-
-.TP
-.BR charon.plugins.duplicheck.socket " [unix://${piddir}/charon.dck]"
-Socket provided by the duplicheck plugin.
 
 .TP
 .BR charon.plugins.eap-aka.request_identity " [yes]"
@@ -967,10 +1047,8 @@ Maximum number of processed EAP\-TNC packets (0 = no limit).
 .TP
 .BR charon.plugins.eap-tnc.protocol " [tnccs-2.0]"
 IF\-TNCCS protocol version to be used 
-.RI "(" "tnccs\-1.1" ","
-.RI "" "tnccs\-2.0" ","
-.RI "" "tnccs\-dynamic" ")."
-
+.RI "(" "tnccs\-2.0" ""
+is the only option).
 
 .TP
 .BR charon.plugins.eap-ttls.fragment_size " [1024]"
@@ -1061,10 +1139,6 @@ received over a tunnel are injected to the local network only, but not to other
 IPsec clients.
 
 .TP
-.BR charon.plugins.gcrypt.quick_random " [no]"
-Use faster random numbers in gcrypt; for testing only, produces weak keys!
-
-.TP
 .BR charon.plugins.ha.autobalance " [0]"
 Interval in seconds to automatically balance handled segments between nodes. Set
 to 0 to disable.
@@ -1089,6 +1163,15 @@ default should be fine up to
 .BR charon.plugins.ha.monitor " [yes]"
 .TP
 .BR charon.plugins.ha.pools " []"
+.TP
+.BR charon.plugins.ha.receive_buffer_size " [8388608]"
+Maximum receive buffer size for the HA socket in bytes. This value controls how
+many bytes of HA messages can be queued to the socket. If set to 0, the default
+from `/proc/sys/net/core/rmem_default` will apply. Note that the kernel doubles
+the configured value to account for overhead. To exceed the system\-wide maximum
+from `/proc/sys/net/core/rmem_max`, special privileges (CAP_NET_ADMIN) are
+necessary, otherwise, the kernel silently caps the value.
+
 .TP
 .BR charon.plugins.ha.remote " []"
 .TP
@@ -1286,10 +1369,6 @@ MTU to set on TUN devices created for virtual IPs.
 .BR charon.plugins.kernel-pfroute.vip_wait " [1000]"
 Time in ms to wait until virtual IP addresses appear/disappear before failing.
 
-.TP
-.BR charon.plugins.led.activity_led " []"
-.TP
-.BR charon.plugins.led.blink_time " [50]"
 .TP
 .B charon.plugins.load-tester
 .br
@@ -1622,6 +1701,27 @@ will be modified
 directly.
 
 .TP
+.BR charon.plugins.revocation.allowed_urls " []"
+Optional comma\-separated list of URL prefixes allowed when fetching OCSP/CRL
+(each must end with a slash). If not configured, all URLs are allowed.
+
+.TP
+.BR charon.plugins.revocation.crl.allowed_urls " []"
+CRL\-specific URL allow list (defaults to the global value).
+
+.TP
+.BR charon.plugins.revocation.crl.max_size " []"
+CRL\-specific maximum size in bytes (defaults to the global value).
+
+.TP
+.BR charon.plugins.revocation.crl.redir " []"
+CRL\-specific number of redirects (defaults to the global value).
+
+.TP
+.BR charon.plugins.revocation.crl.timeout " []"
+CRL\-specific timeout (defaults to the global value).
+
+.TP
 .BR charon.plugins.revocation.enable_crl " [yes]"
 Whether CRL validation should be enabled.
 
@@ -1630,8 +1730,35 @@ Whether CRL validation should be enabled.
 Whether OCSP validation should be enabled.
 
 .TP
+.BR charon.plugins.revocation.max_size " [0]"
+Optional maximum size in bytes when fetching OCSP/CRL (can't be enforced for
+LDAP), use 0 for no limit.
+
+.TP
+.BR charon.plugins.revocation.ocsp.allowed_urls " []"
+OCSP\-specific URL allow list (defaults to the global value).
+
+.TP
+.BR charon.plugins.revocation.ocsp.max_size " []"
+OCSP\-specific maximum size in bytes (defaults to the global value).
+
+.TP
+.BR charon.plugins.revocation.ocsp.redir " []"
+OCSP\-specific number of redirects (defaults to the global value).
+
+.TP
+.BR charon.plugins.revocation.ocsp.timeout " []"
+OCSP\-specific timeout (defaults to the global value).
+
+.TP
+.BR charon.plugins.revocation.redir " [5]"
+Maximum number of redirects to follow when fetching OCSP/CRLs (0 to disable
+following redirects).  Target URIs are not re\-checked against allowed_urls, so
+consider disabling redirects when configuring allowed_urls.
+
+.TP
 .BR charon.plugins.revocation.timeout " [10s]"
-Timeout used when fetching OCSP/CRL.
+Timeout used when fetching OCSP/CRL (0 to wait indefinitely).
 
 .TP
 .BR charon.plugins.save-keys.esp " [no]"
@@ -1746,35 +1873,6 @@ How long to wait for a valid system time if an interval is configured. 0 to
 recheck indefinitely.
 
 .TP
-.BR charon.plugins.tnc-ifmap.client_cert " []"
-Path to X.509 certificate file of IF\-MAP client.
-
-.TP
-.BR charon.plugins.tnc-ifmap.client_key " []"
-Path to private key file of IF\-MAP client.
-
-.TP
-.BR charon.plugins.tnc-ifmap.device_name " []"
-Unique name of strongSwan server as a PEP and/or PDP device.
-
-.TP
-.BR charon.plugins.tnc-ifmap.renew_session_interval " [150]"
-Interval in seconds between periodic IF\-MAP RenewSession requests.
-
-.TP
-.BR charon.plugins.tnc-ifmap.server_cert " []"
-Path to X.509 certificate file of IF\-MAP server.
-
-.TP
-.BR charon.plugins.tnc-ifmap.server_uri " [https://localhost:8444/imap]"
-URI of the form [https://]servername[:port][/path].
-
-.TP
-.BR charon.plugins.tnc-ifmap.username_password " []"
-Credentials of IF\-MAP client of the form username:password. If set, make sure to
-adjust the permissions of the config file accordingly.
-
-.TP
 .BR charon.plugins.tnc-imc.dlclose " [yes]"
 Unload IMC after use.
 
@@ -1827,10 +1925,6 @@ Name of the strongSwan PDP as contained in the AAA certificate.
 .TP
 .BR charon.plugins.tnc-pdp.timeout " []"
 Timeout in seconds before closing incomplete connections.
-
-.TP
-.BR charon.plugins.tnccs-11.max_message_size " [45000]"
-Maximum size of a PA\-TNC message (XML & Base64 encoding).
 
 .TP
 .BR charon.plugins.tnccs-20.max_batch_size " [65522]"
@@ -2134,12 +2228,12 @@ Whether to enable Signature Authentication as per RFC 7427.
 
 .TP
 .BR charon.signature_authentication_constraints " [yes]"
-If enabled, signature schemes configured in
-.RI "" "rightauth" ","
-in addition to getting
-used as constraints against signature schemes employed in the certificate chain,
-are also used as constraints against the signature scheme used by peers during
-IKEv2.
+If enabled, signature schemes configured in the local/remote
+.RI "" "auth" ""
+setting, in
+addition to getting used as constraints against signature schemes employed in
+the certificate chain, are also used as constraints against the signature scheme
+used by peers during IKEv2. The same applies for ECDSA curve constraints.
 
 .TP
 .BR charon.spi_label " [0x0000000000000000]"
@@ -2287,6 +2381,16 @@ Name of the user the daemon changes to after startup.
 Discard certificates with unsupported or unknown critical extensions.
 
 .TP
+.B charon-cmd
+.br
+Section with settings specific to the CLI client `charon\-cmd`. Settings from the
+`charon` section are not inherited, but many can be used here as well.
+
+.TP
+.BR charon-cmd.load_modular " [yes]"
+Load only explicitly enabled plugins
+
+.TP
 .B charon-nm
 .br
 Section with settings specific to the NetworkManager backend `charon\-nm`.
@@ -2302,6 +2406,10 @@ Directory from which to load CA certificates if no certificate is configured.
 .BR charon-nm.install_virtual_ip_on " [lo]"
 Interface on which virtual IP addresses are installed. Note that NM also
 installs the virtual IPs on the XFRM interface.
+
+.TP
+.BR charon-nm.load_modular " [yes]"
+Load only explicitly enabled plugins
 
 .TP
 .BR charon-nm.mtu " [1400]"
@@ -2373,6 +2481,58 @@ Loglevel for a specific subsystem.
 .BR charon-systemd.journal.default " [1]"
 Specifies the default loglevel to be used for subsystems for which no specific
 loglevel is defined.
+
+.TP
+.B charon-tkm.ca_mapping
+.br
+Section to define mappings from CA certificates to TKM CA context identifiers.
+
+.TP
+.B charon-tkm.ca_mapping.<name>
+.br
+<name> is an arbitrary name for a particular CA mapping.
+
+.TP
+.BR charon-tkm.ca_mapping.<name>.fingerprint " []"
+Hex\-encoded SHA\-1 hash of the subjectPublicKey of the mapped CA certificate.
+
+.TP
+.BR charon-tkm.ca_mapping.<name>.id " []"
+TKM CA context identifier of the mapped CA certificate.
+
+.TP
+.BR charon-tkm.ees_socket " [/tmp/tkm.rpc.ees]"
+Path to the TKM event socket (to deliver IPsec SA events).
+
+.TP
+.BR charon-tkm.ike_socket " [/tmp/tkm.rpc.ike]"
+Path to the socket to communicate with the TKM.
+
+.TP
+.B charon-tkm.ke_mapping
+.br
+Section to define mappings from IKEv2/IANA key exchange method identifiers to
+TKM KEA context identifiers.
+
+.TP
+.B charon-tkm.proposal_mapping.esp
+.br
+Section to define mappings from TKM EA context identifiers to ESP proposal
+strings.
+
+.TP
+.B charon-tkm.proposal_mapping.ike
+.br
+Section to define mappings from TKM IA context identifiers to IKE proposal
+strings.
+
+.TP
+.B charon-tkm.sig_mapping
+.br
+Section to define mappings from signature scheme identifiers (as ENUM name
+defined in `signature_scheme_names`) to TKM SIGA context identifiers. Only
+schemes whose parameters are fully determined by the scheme itself can be mapped
+(RSA\-PSS is currently not supported).
 
 .TP
 .BR imv_policy_manager.command_allow " []"
@@ -2512,7 +2672,7 @@ Name of the software installed on the hardcopy device.
 .TP
 .BR libimcv.plugins.imc-hcd.subtypes.<section>.<sw_type>.<software>.patches " []"
 String describing all patches applied to the given software on this hardcopy
-device. The individual patches are separated by a newline character '\\n'.
+device. The individual patches are separated by a newline character '\[rs]\[rs]n'.
 
 .TP
 .BR libimcv.plugins.imc-hcd.subtypes.<section>.<sw_type>.<software>.string_version " []"
@@ -2702,68 +2862,6 @@ Name of the tagCreator entity.
 .TP
 .BR libimcv.swid_gen.tag_creator.regid " [strongswan.org]"
 regid of the tagCreator entity.
-
-.TP
-.BR manager.database " []"
-Credential database URI for manager. If it contains a password, make sure to
-adjust the permissions of the config file accordingly.
-
-.TP
-.BR manager.debug " [no]"
-Enable debugging in manager.
-
-.TP
-.BR manager.load " []"
-Plugins to load in manager.
-
-.TP
-.BR manager.socket " []"
-FastCGI socket of manager, to run it statically.
-
-.TP
-.BR manager.threads " [10]"
-Threads to use for request handling.
-
-.TP
-.BR manager.timeout " [15m]"
-Session timeout for manager.
-
-.TP
-.BR medsrv.database " []"
-Mediation server database URI. If it contains a password, make sure to adjust
-the permissions of the config file accordingly.
-
-.TP
-.BR medsrv.debug " [no]"
-Debugging in mediation server web application.
-
-.TP
-.BR medsrv.dpd " [5m]"
-DPD timeout to use in mediation server plugin.
-
-.TP
-.BR medsrv.load " []"
-Plugins to load in mediation server plugin.
-
-.TP
-.BR medsrv.password_length " [6]"
-Minimum password length required for mediation server user accounts.
-
-.TP
-.BR medsrv.rekey " [20m]"
-Rekeying time on mediation connections in mediation server plugin.
-
-.TP
-.BR medsrv.socket " []"
-Run Mediation server web application statically on socket.
-
-.TP
-.BR medsrv.threads " [5]"
-Number of thread for mediation service web application.
-
-.TP
-.BR medsrv.timeout " [15m]"
-Session timeout for mediation service.
 
 .TP
 .BR pki.load " []"

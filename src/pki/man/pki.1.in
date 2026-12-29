@@ -45,7 +45,7 @@ The latest feature is an
 .B Online Certificate Status Protocol
 (OCSP) responder as defined by RFC 6960, interoperating with an
 .B OpenXPKI
-server by directly accessing its internal certificate datebase.
+server by directly accessing its internal certificate database.
 .
 .SH "COMMANDS"
 .
@@ -71,8 +71,14 @@ Issue an attribute certificate.
 .B "\-r, \-\-req"
 Create a PKCS#10 certificate request.
 .TP
+.B "\-b, \-\-bundle"
+Provides PEM certificate bundle functions.
+.TP
 .B "\-7, \-\-pkcs7"
 Provides PKCS#7 wrap/unwrap functions.
+.TP
+.B "\-u, \-\-pkcs12"
+Provides PKCS#12 functions.
 .TP
 .B "\-k, \-\-keyid"
 Calculate key identifiers of a key or certificate.
@@ -86,7 +92,7 @@ Extract the subject DN of an X.509 certificate.
 .B "\-p, \-\-pub"
 Extract a public key from a private key or certificate.
 .TP
-.B "\-v, \-\-verify"
+.B "\-V, \-\-verify"
 Verify a certificate using a CA certificate.
 .TP
 .B "\-S, \-\-scep"
@@ -103,6 +109,14 @@ Get CA certificate[s] from an EST server.
 .TP
 .B "\-o, \-\-ocsp"
 OCSP request parser and OCSP responder.
+.
+.SH GENERAL OPTIONS
+.TP
+.B "\-v, \-\-debug"
+set debug level, default: 1
+.TP
+.B "\-+, \-\-options"
+read command line options from file
 .
 .SH "EXAMPLES"
 .
@@ -187,7 +201,9 @@ certificates with the \-\-crl option.
 .BR pki\ \-\-signcrl (1),
 .BR pki\ \-\-acert (1),
 .BR pki\ \-\-req (1),
+.BR pki\ \-\-bundle (1),
 .BR pki\ \-\-pkcs7 (1),
+.BR pki\ \-\-pkcs12 (1),
 .BR pki\ \-\-keyid (1),
 .BR pki\ \-\-print (1),
 .BR pki\ \-\-dn (1),

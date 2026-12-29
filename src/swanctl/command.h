@@ -1,4 +1,5 @@
 /*
+ * Copyright (C) 2016-2026 Tobias Brunner
  * Copyright (C) 2009 Martin Willi
  *
  * Copyright (C) secunet Security Networks AG
@@ -15,7 +16,7 @@
  */
 
 /**
- * @defgroup command command
+ * @defgroup swanctl_command command
  * @{ @ingroup swanctl
  */
 
@@ -26,9 +27,9 @@
 #include <library.h>
 
 /**
- * Maximum number of commands (+1).
+ * Maximum number of commands (+3).
  */
-#define MAX_COMMANDS 26
+#define MAX_COMMANDS 29
 
 /**
  * Maximum number of options in a command (+3)
@@ -63,7 +64,7 @@ struct command_option_t {
  */
 struct command_t {
 	/** Function implementing the command */
-	int (*call)(vici_conn_t *conn);
+	int (*call)(void);
 	/** short option character */
 	char op;
 	/** long option string */
@@ -97,13 +98,29 @@ int command_getopt(char **arg);
 void command_register(command_t command);
 
 /**
+ * Initialize command parsing/dispatching.
+ */
+int command_init(int argc, char *argv[]);
+
+/**
  * Dispatch commands.
  */
-int command_dispatch(int argc, char *argv[]);
+int command_dispatch();
 
 /**
  * Show usage information of active command.
  */
 int command_usage(char *error, ...);
+
+/**
+ * Connect to the configured vici socket.  If successfully connected, the
+ * connection is owned by the command dispatcher, so no need to disconnect
+ * manually.  If connecting fails, an error and usage output is printed
+ * automatically and errno is set appropriately.
+ *
+ * @param[out] conn		connection if successful (owned by command dispatcher)
+ * @return				TRUE if connected successfully, FALSE otherwise
+ */
+bool command_connect_vici(vici_conn_t **conn);
 
 #endif /** COMMAND_H_ @}*/

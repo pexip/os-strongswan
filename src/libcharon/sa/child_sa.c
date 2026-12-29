@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2006-2023 Tobias Brunner
+ * Copyright (C) 2006-2025 Tobias Brunner
  * Copyright (C) 2016 Andreas Steffen
  * Copyright (C) 2005-2008 Martin Willi
  * Copyright (C) 2006 Daniel Roethlisberger
@@ -162,6 +162,11 @@ struct private_child_sa_t {
 	uint32_t unique_id;
 
 	/**
+	 * Optional sequence number associated with triggering acquire
+	 */
+	uint32_t seq;
+
+	/**
 	 * Whether FWD policies in the outbound direction should be installed
 	 */
 	bool policies_fwd_out;
@@ -175,6 +180,16 @@ struct private_child_sa_t {
 	 * Outbound interface ID
 	 */
 	uint32_t if_id_out;
+
+	/**
+	 * CPU ID to use for the outbound SA
+	 */
+	uint32_t cpu;
+
+	/**
+	 * Whether to enable per-CPU feature for this SA
+	 */
+	bool per_cpu;
 
 	/**
 	 * inbound mark used for this child_sa
@@ -230,6 +245,11 @@ struct private_child_sa_t {
 	 * mode this SA uses, tunnel/transport
 	 */
 	ipsec_mode_t mode;
+
+	/**
+	 * Disable fragmenting packets across IP-TFS packets
+	 */
+	bool iptfs_dont_frag;
 
 	/**
 	 * Action to enforce if peer closes the CHILD_SA
@@ -390,7 +410,7 @@ METHOD(child_sa_t, set_state, void,
 {
 	if (this->state != state)
 	{
-		DBG2(DBG_CHD, "CHILD_SA %s{%d} state change: %N => %N",
+		DBG2(DBG_CHD, "CHILD_SA %s{%u} state change: %N => %N",
 			 get_name(this), this->unique_id,
 			 child_sa_state_names, this->state,
 			 child_sa_state_names, state);
@@ -445,6 +465,12 @@ METHOD(child_sa_t, set_mode, void,
 	   private_child_sa_t *this, ipsec_mode_t mode)
 {
 	this->mode = mode;
+}
+
+METHOD(child_sa_t, set_iptfs_dont_fragment, void,
+	private_child_sa_t *this)
+{
+	this->iptfs_dont_frag = TRUE;
 }
 
 METHOD(child_sa_t, has_encap, bool,
@@ -817,6 +843,40 @@ METHOD(child_sa_t, get_label, sec_label_t*,
 	return this->label ?: this->config->get_label(this->config);
 }
 
+METHOD(child_sa_t, get_acquire_seq, uint32_t,
+	private_child_sa_t *this)
+{
+	return this->seq;
+}
+
+METHOD(child_sa_t, set_acquire_seq, void,
+	private_child_sa_t *this, uint32_t seq)
+{
+	this->seq = seq;
+}
+
+METHOD(child_sa_t, get_cpu, uint32_t,
+	private_child_sa_t *this)
+{
+	return this->cpu;
+}
+
+METHOD(child_sa_t, use_per_cpu, bool,
+	private_child_sa_t *this)
+{
+	return this->per_cpu;
+}
+
+METHOD(child_sa_t, set_per_cpu, void,
+	private_child_sa_t *this, bool per_cpu)
+{
+	if (!per_cpu)
+	{
+		this->cpu = CPU_ID_MAX;
+	}
+	this->per_cpu = per_cpu;
+}
+
 METHOD(child_sa_t, get_lifetime, time_t,
 	   private_child_sa_t *this, bool hard)
 {
@@ -939,6 +999,14 @@ static status_t install_internal(private_child_sa_t *this, chunk_t encr,
 		this->my_cpi = cpi;
 		dst_ts = my_ts;
 		src_ts = other_ts;
+
+		if (this->per_cpu && this->encap)
+		{
+			src = src->clone(src);
+			/* accept inbound traffic from any port as we don't know if the
+			 * peer uses random ports or not */
+			src->set_port(src, 0);
+		}
 	}
 	else
 	{
@@ -952,6 +1020,14 @@ static status_t install_internal(private_child_sa_t *this, chunk_t encr,
 		if (tfcv3)
 		{
 			tfc = this->config->get_tfc(this->config);
+		}
+		if (this->per_cpu && this->encap &&
+			this->config->has_option(this->config, OPT_PER_CPU_SAS_ENCAP))
+		{
+			src = src->clone(src);
+			/* use a random source port between 49152 and 65535. doesn't matter
+			 * if it's free or not as we don't receive traffic on it */
+			src->set_port(src, 0xc000 | (random() & 0xffff));
 		}
 	}
 
@@ -1022,6 +1098,7 @@ static status_t install_internal(private_child_sa_t *this, chunk_t encr,
 	};
 	sa = (kernel_ipsec_add_sa_t){
 		.reqid = this->reqid,
+		.seq = this->seq,
 		.mode = this->mode,
 		.src_ts = src_ts,
 		.dst_ts = dst_ts,
@@ -1036,12 +1113,15 @@ static status_t install_internal(private_child_sa_t *this, chunk_t encr,
 		.ipcomp = this->ipcomp,
 		.cpi = cpi,
 		.encap = this->encap,
+		.cpu = this->per_cpu ? this->cpu : CPU_ID_MAX,
 		.hw_offload = this->config->get_hw_offload(this->config),
 		.mark = this->config->get_set_mark(this->config, inbound),
 		.esn = esn,
 		.copy_df = !this->config->has_option(this->config, OPT_NO_COPY_DF),
 		.copy_ecn = !this->config->has_option(this->config, OPT_NO_COPY_ECN),
 		.copy_dscp = this->config->get_copy_dscp(this->config),
+		.iptfs_dont_frag = this->iptfs_dont_frag,
+		.forward_icmp = this->config->has_option(this->config, OPT_FORWARD_ICMP),
 		.label = label_for(this, LABEL_USE_SA),
 		.initiator = initiator,
 		.inbound = inbound,
@@ -1055,6 +1135,10 @@ static status_t install_internal(private_child_sa_t *this, chunk_t encr,
 
 	status = charon->kernel->add_sa(charon->kernel, &id, &sa);
 
+	if (src != this->my_addr && src != this->other_addr)
+	{
+		src->destroy(src);
+	}
 	my_ts->destroy(my_ts);
 	other_ts->destroy(other_ts);
 	free(lifetime);
@@ -1082,11 +1166,24 @@ METHOD(child_sa_t, install, status_t,
 }
 
 /**
- * Check kernel interface if policy updates are required
+ * Check whether to install policies for this CHILD_SA
  */
-static bool require_policy_update()
+static bool require_policies(private_child_sa_t *this)
+{
+	return !this->config->has_option(this->config, OPT_NO_POLICIES);
+}
+
+/**
+ * Check if policy updates are required
+ */
+static bool require_policy_update(private_child_sa_t *this)
 {
 	kernel_feature_t f;
+
+	if (!require_policies(this))
+	{
+		return FALSE;
+	}
 
 	f = charon->kernel->get_features(charon->kernel);
 	return !(f & KERNEL_NO_POLICY_UPDATES);
@@ -1198,6 +1295,8 @@ static status_t install_policies_outbound(private_child_sa_t *this,
 		.hw_offload = this->config->get_hw_offload(this->config),
 		.src = my_addr,
 		.dst = other_addr,
+		.pcpu_acquires = this->per_cpu,
+		.forward_icmp = this->config->has_option(this->config, OPT_FORWARD_ICMP),
 		.sa = other_sa,
 	};
 	uint32_t reqid = other_sa->reqid;
@@ -1311,6 +1410,8 @@ static void del_policies_outbound(private_child_sa_t *this,
 		.hw_offload = this->config->get_hw_offload(this->config),
 		.src = my_addr,
 		.dst = other_addr,
+		.pcpu_acquires = this->per_cpu,
+		.forward_icmp = this->config->has_option(this->config, OPT_FORWARD_ICMP),
 		.sa = other_sa,
 	};
 	uint32_t reqid = other_sa->reqid;
@@ -1408,7 +1509,7 @@ METHOD(child_sa_t, install_policies, status_t,
 		this->outbound_state |= CHILD_OUTBOUND_POLICIES;
 	}
 
-	if (!this->config->has_option(this->config, OPT_NO_POLICIES))
+	if (require_policies(this))
 	{
 		policy_priority_t priority;
 		ipsec_sa_cfg_t my_sa, other_sa;
@@ -1454,11 +1555,12 @@ METHOD(child_sa_t, install_policies, status_t,
  *
  * However, if we use labels with SELinux, we can't as we don't set SPIs
  * on the policy in order to match SAs with other labels that match the generic
- * label that's used on the policies.
+ * label that's used on the policies. The same is the case for per-CPU SAs.
  */
 static bool install_outbound_immediately(private_child_sa_t *this)
 {
-	if (charon->kernel->get_features(charon->kernel) & KERNEL_POLICY_SPI)
+	if (charon->kernel->get_features(charon->kernel) & KERNEL_POLICY_SPI &&
+		!this->per_cpu)
 	{
 		if (this->config->get_label_mode(this->config) == SEC_LABEL_MODE_SELINUX)
 		{
@@ -1519,7 +1621,7 @@ METHOD(child_sa_t, install_outbound, status_t,
 	{
 		return status;
 	}
-	if (!this->config->has_option(this->config, OPT_NO_POLICIES) &&
+	if (require_policies(this) &&
 		!(this->outbound_state & CHILD_OUTBOUND_POLICIES))
 	{
 		ipsec_sa_cfg_t my_sa, other_sa;
@@ -1563,7 +1665,7 @@ METHOD(child_sa_t, remove_outbound, void,
 		return;
 	}
 
-	if (!this->config->has_option(this->config, OPT_NO_POLICIES) &&
+	if (require_policies(this) &&
 		(this->outbound_state & CHILD_OUTBOUND_POLICIES))
 	{
 		ipsec_sa_cfg_t my_sa, other_sa;
@@ -1628,9 +1730,19 @@ CALLBACK(reinstall_vip, void,
 /**
  * Update addresses and encap state of IPsec SAs in the kernel
  */
-static status_t update_sas(private_child_sa_t *this, host_t *me, host_t *other,
-						   bool encap, uint32_t reqid)
+static bool update_sas(private_child_sa_t *this, host_t *me, host_t *other,
+					   bool encap, uint32_t reqid, array_t *new_my_ts,
+					   array_t *new_other_ts)
 {
+	linked_list_t *my_ts, *other_ts;
+	bool success = FALSE, inbound_updated = FALSE;
+
+	/* BEET requires the bound address from the traffic selectors */
+	my_ts = linked_list_create_from_enumerator(
+									array_create_enumerator(new_my_ts));
+	other_ts = linked_list_create_from_enumerator(
+									array_create_enumerator(new_other_ts));
+
 	/* update our (initiator) SA */
 	if (this->inbound_installed)
 	{
@@ -1643,18 +1755,25 @@ static status_t update_sas(private_child_sa_t *this, host_t *me, host_t *other,
 			.if_id = this->if_id_in,
 		};
 		kernel_ipsec_update_sa_t sa = {
+			.mode = this->mode,
 			.cpi = this->ipcomp != IPCOMP_NONE ? this->my_cpi : 0,
 			.new_src = other,
 			.new_dst = me,
 			.encap = this->encap,
 			.new_encap = encap,
-			.new_reqid = reqid,
+			.old_reqid = this->reqid,
+			.new_reqid = reqid ?: this->reqid,
+			.hw_offload = this->config->get_hw_offload(this->config),
+			.src_ts = other_ts,
+			.dst_ts = my_ts,
+			.inbound = TRUE,
 		};
 		if (charon->kernel->update_sa(charon->kernel, &id,
-									  &sa) == NOT_SUPPORTED)
+									  &sa) != SUCCESS)
 		{
-			return NOT_SUPPORTED;
+			goto failed;
 		}
+		inbound_updated = TRUE;
 	}
 
 	/* update his (responder) SA */
@@ -1669,21 +1788,86 @@ static status_t update_sas(private_child_sa_t *this, host_t *me, host_t *other,
 			.if_id = this->if_id_out,
 		};
 		kernel_ipsec_update_sa_t sa = {
+			.mode = this->mode,
 			.cpi = this->ipcomp != IPCOMP_NONE ? this->other_cpi : 0,
 			.new_src = me,
 			.new_dst = other,
 			.encap = this->encap,
 			.new_encap = encap,
-			.new_reqid = reqid,
+			.old_reqid = this->reqid,
+			.new_reqid = reqid ?: this->reqid,
+			.hw_offload = this->config->get_hw_offload(this->config),
+			.src_ts = my_ts,
+			.dst_ts = other_ts,
+			.interface = this->config->get_interface(this->config),
 		};
 		if (charon->kernel->update_sa(charon->kernel, &id,
-									  &sa) == NOT_SUPPORTED)
+									  &sa) != SUCCESS)
 		{
-			return NOT_SUPPORTED;
+			if (inbound_updated)
+			{
+				/* restore the already migrated inbound SA as the rekey fallback
+				 * is otherwise not able to delete it using the old addresses */
+				kernel_ipsec_sa_id_t restore_id = {
+					.src = other,
+					.dst = me,
+					.spi = this->my_spi,
+					.proto = proto_ike2ip(this->protocol),
+					.mark = mark_in_sa(this),
+					.if_id = this->if_id_in,
+				};
+				kernel_ipsec_update_sa_t restore_sa = {
+					.mode = this->mode,
+					.cpi = this->ipcomp != IPCOMP_NONE ? this->my_cpi : 0,
+					.new_src = this->other_addr,
+					.new_dst = this->my_addr,
+					.encap = encap,
+					.new_encap = this->encap,
+					.old_reqid = reqid ?: this->reqid,
+					.new_reqid = this->reqid,
+					.hw_offload = this->config->get_hw_offload(this->config),
+					.inbound = TRUE,
+				};
+				linked_list_t *restore_my_ts, *restore_other_ts;
+
+				/* we need to use the original TS */
+				restore_my_ts = linked_list_create_from_enumerator(
+									array_create_enumerator(this->my_ts));
+				restore_other_ts = linked_list_create_from_enumerator(
+									array_create_enumerator(this->other_ts));
+				restore_sa.src_ts = restore_other_ts;
+				restore_sa.dst_ts = restore_my_ts;
+
+				if (charon->kernel->update_sa(charon->kernel, &restore_id,
+											  &restore_sa) != SUCCESS)
+				{
+					/* delete the migrated inbound SA if we can't restore it
+					 * to avoid it's left in the kernel after the rekeying */
+					kernel_ipsec_del_sa_t del = {
+						.cpi = this->ipcomp != IPCOMP_NONE ? this->my_cpi : 0,
+					};
+					DBG1(DBG_CHD, "failed to restore inbound SA with SPI "
+						 "0x%.8x, deleting it", ntohl(this->my_spi));
+					charon->kernel->del_sa(charon->kernel, &restore_id, &del);
+				}
+				else
+				{
+					DBG1(DBG_CHD, "restored inbound SA with SPI 0x%.8x to "
+						 "previous addresses after failure to update outbound "
+						 "SA", ntohl(this->my_spi));
+				}
+				restore_my_ts->destroy(restore_my_ts);
+				restore_other_ts->destroy(restore_other_ts);
+			}
+			goto failed;
 		}
 	}
-	/* we currently ignore the actual return values above */
-	return SUCCESS;
+	success = TRUE;
+
+failed:
+	my_ts->destroy(my_ts);
+	other_ts->destroy(other_ts);
+	return success;
 }
 
 /**
@@ -1714,6 +1898,7 @@ METHOD(child_sa_t, update, status_t,
 	private_child_sa_t *this, host_t *me, host_t *other, linked_list_t *vips,
 	bool encap)
 {
+	array_t *new_my_ts = NULL, *new_other_ts = NULL;
 	child_sa_state_t old;
 	bool transport_proxy_mode;
 
@@ -1730,18 +1915,15 @@ METHOD(child_sa_t, update, status_t,
 						   this->config->has_option(this->config,
 													OPT_PROXY_MODE);
 
-	if (!this->config->has_option(this->config, OPT_NO_POLICIES) &&
-		require_policy_update() && array_count(this->my_ts) &&
+	if (require_policy_update(this) && array_count(this->my_ts) &&
 		array_count(this->other_ts))
 	{
 		ipsec_sa_cfg_t my_sa, other_sa;
 		enumerator_t *enumerator;
 		traffic_selector_t *my_ts, *other_ts;
-		array_t *new_my_ts = NULL, *new_other_ts = NULL;
 		policy_priority_t priority;
 		uint32_t manual_prio, new_reqid = 0;
-		status_t state;
-		bool outbound;
+		bool outbound, sas_updated;
 
 		prepare_sa_cfg(this, &my_sa, &other_sa);
 		manual_prio = this->config->get_manual_prio(this->config);
@@ -1796,11 +1978,13 @@ METHOD(child_sa_t, update, status_t,
 		}
 
 		/* update the IPsec SAs */
-		state = update_sas(this, me, other, encap, new_reqid);
+		sas_updated = update_sas(this, me, other, encap, new_reqid,
+								 new_my_ts ?: this->my_ts,
+								 new_other_ts ?: this->other_ts);
 
 		/* install new/updated policies only if we were able to update the
 		 * SAs, otherwise we reinstall the old policies further below */
-		if (state != NOT_SUPPORTED)
+		if (sas_updated)
 		{
 			/* we reinstall the virtual IP to handle interface roaming
 			 * correctly */
@@ -1832,7 +2016,7 @@ METHOD(child_sa_t, update, status_t,
 		while (enumerator->enumerate(enumerator, &my_ts, &other_ts))
 		{
 			/* reinstall the previous policies if we can't update the SAs */
-			if (state == NOT_SUPPORTED)
+			if (!sas_updated)
 			{
 				install_policies_internal(this, this->my_addr, this->other_addr,
 						my_ts, other_ts, &my_sa, &other_sa, POLICY_IPSEC,
@@ -1848,7 +2032,7 @@ METHOD(child_sa_t, update, status_t,
 		}
 		enumerator->destroy(enumerator);
 
-		if (state == NOT_SUPPORTED)
+		if (!sas_updated)
 		{
 			if (new_reqid &&
 				charon->kernel->release_reqid(charon->kernel,
@@ -1872,30 +2056,47 @@ METHOD(child_sa_t, update, status_t,
 				DBG1(DBG_CHD, "releasing reqid %u failed", this->reqid);
 			}
 			DBG1(DBG_CHD, "replaced reqid %u with reqid %u for updated "
-				 "CHILD_SA %s{%d}", this->reqid, new_reqid, get_name(this),
+				 "CHILD_SA %s{%u}", this->reqid, new_reqid, get_name(this),
 				 this->unique_id);
 			this->reqid = new_reqid;
-		}
-		if (new_my_ts)
-		{
-			array_destroy_offset(this->my_ts,
-								 offsetof(traffic_selector_t, destroy));
-			this->my_ts = new_my_ts;
-		}
-		if (new_other_ts)
-		{
-			array_destroy_offset(this->other_ts,
-								 offsetof(traffic_selector_t, destroy));
-			this->other_ts = new_other_ts;
 		}
 	}
 	else if (!transport_proxy_mode)
 	{
-		if (update_sas(this, me, other, encap, 0) == NOT_SUPPORTED)
+		if (!me->ip_equals(me, this->my_addr))
 		{
+			new_my_ts = array_create(0, 0);
+			update_ts(this->my_addr, me, this->my_ts, new_my_ts);
+		}
+		if (!other->ip_equals(other, this->other_addr))
+		{
+			new_other_ts = array_create(0, 0);
+			update_ts(this->other_addr, other, this->other_ts, new_other_ts);
+		}
+		if (!update_sas(this, me, other, encap, 0,
+						new_my_ts ?: this->my_ts,
+						new_other_ts ?: this->other_ts))
+		{
+			array_destroy_offset(new_my_ts,
+								 offsetof(traffic_selector_t, destroy));
+			array_destroy_offset(new_other_ts,
+								 offsetof(traffic_selector_t, destroy));
 			set_state(this, old);
 			return NOT_SUPPORTED;
 		}
+	}
+
+	if (new_my_ts)
+	{
+		array_destroy_offset(this->my_ts,
+							 offsetof(traffic_selector_t, destroy));
+		this->my_ts = new_my_ts;
+	}
+	if (new_other_ts)
+	{
+		array_destroy_offset(this->other_ts,
+							 offsetof(traffic_selector_t, destroy));
+		this->other_ts = new_other_ts;
 	}
 
 	if (!transport_proxy_mode)
@@ -1930,7 +2131,7 @@ METHOD(child_sa_t, destroy, void,
 
 	set_state(this, CHILD_DESTROYING);
 
-	if (!this->config->has_option(this->config, OPT_NO_POLICIES))
+	if (require_policies(this))
 	{
 		ipsec_sa_cfg_t my_sa, other_sa;
 		uint32_t manual_prio;
@@ -2018,7 +2219,7 @@ static host_t* get_proxy_addr(child_cfg_t *config, host_t *ike, bool local)
 	traffic_selector_t *ts;
 
 	list = linked_list_create_with_items(ike, NULL);
-	ts_list = config->get_traffic_selectors(config, local, NULL, list, FALSE);
+	ts_list = config->get_traffic_selectors(config, local, list);
 	list->destroy(list);
 
 	enumerator = ts_list->create_enumerator(ts_list);
@@ -2074,9 +2275,15 @@ child_sa_t *child_sa_create(host_t *me, host_t *other, child_cfg_t *config,
 			.get_mark = _get_mark,
 			.get_if_id = _get_if_id,
 			.get_label = _get_label,
+			.get_cpu = _get_cpu,
+			.set_per_cpu = _set_per_cpu,
+			.use_per_cpu = _use_per_cpu,
+			.get_acquire_seq = _get_acquire_seq,
+			.set_acquire_seq = _set_acquire_seq,
 			.has_encap = _has_encap,
 			.get_ipcomp = _get_ipcomp,
 			.set_ipcomp = _set_ipcomp,
+			.set_iptfs_dont_fragment = _set_iptfs_dont_fragment,
 			.get_close_action = _get_close_action,
 			.set_close_action = _set_close_action,
 			.get_dpd_action = _get_dpd_action,
@@ -2112,6 +2319,9 @@ child_sa_t *child_sa_create(host_t *me, host_t *other, child_cfg_t *config,
 		.if_id_in = config->get_if_id(config, TRUE) ?: data->if_id_in_def,
 		.if_id_out = config->get_if_id(config, FALSE) ?: data->if_id_out_def,
 		.label = data->label ? data->label->clone(data->label) : NULL,
+		.cpu = data->cpu,
+		.per_cpu = data->per_cpu,
+		.seq = data->seq,
 		.install_time = time_monotonic(NULL),
 		.policies_fwd_out = config->has_option(config, OPT_FWD_OUT_POLICIES),
 	);
@@ -2142,13 +2352,14 @@ child_sa_t *child_sa_create(host_t *me, host_t *other, child_cfg_t *config,
 	if (!this->reqid)
 	{
 		/* reuse old reqid if we are rekeying an existing CHILD_SA and when
-		 * initiating a trap policy. While the reqid cache would find the same
-		 * reqid for our selectors, this does not work in a special case: If an
-		 * SA is triggered by a trap policy, but the negotiated TS get
-		 * narrowed, we still must reuse the same reqid to successfully
-		 * replace the temporary SA on the kernel level. Rekeying such an SA
-		 * requires an explicit reqid, as the cache currently knows the original
-		 * selectors only for that reqid. */
+		 * initiating a trap policy. the reqid cache will generally find the
+		 * same reqid for our selectors. but this does not work in a special
+		 * case: if the IPsec stack does not use sequence numbers for acquires,
+		 * an SA is triggered by a trap policy and the negotiated TS get
+		 * narrowed, we still must reuse the same reqid to successfully replace
+		 * the temporary SA on the kernel level. however, if sequence numbers
+		 * are supported, the reqid will later get updated in case of narrowing
+		 * when alloc_reqid() is called */
 		if (data->reqid &&
 			charon->kernel->ref_reqid(charon->kernel, data->reqid) == SUCCESS)
 		{
@@ -2175,4 +2386,73 @@ child_sa_t *child_sa_create(host_t *me, host_t *other, child_cfg_t *config,
 		this->other_addr = other->clone(other);
 	}
 	return &this->public;
+}
+
+/**
+ * Check if the given traffic selector is contained in any of the traffic
+ * selectors in the given list.
+ */
+static bool is_ts_match(traffic_selector_t *to_check, array_t *list)
+{
+	traffic_selector_t *ts;
+	int i;
+
+	for (i = 0; i < array_count(list); i++)
+	{
+		array_get(list, i, &ts);
+		if (to_check->is_contained_in(to_check, ts))
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/**
+ * Check if all given traffic selectors are contained in any of the traffic
+ * selectors in the given list.
+ */
+static bool is_ts_list_match(traffic_selector_list_t *to_check, array_t *list)
+{
+	enumerator_t *enumerator;
+	traffic_selector_t *ts;
+	bool matched = TRUE;
+
+	enumerator = to_check->create_enumerator(to_check);
+	while (enumerator->enumerate(enumerator, &ts))
+	{
+		if (!is_ts_match(ts, list))
+		{
+			matched = FALSE;
+			break;
+		}
+	}
+	enumerator->destroy(enumerator);
+	return matched;
+}
+
+/*
+ * Described in header
+ */
+bool child_sa_ts_match(child_sa_t *child, traffic_selector_t *src,
+					   traffic_selector_t *dst)
+{
+	private_child_sa_t *this = (private_child_sa_t*)child;
+
+	return src && dst &&
+		   is_ts_match(src, this->my_ts) &&
+		   is_ts_match(dst, this->other_ts);
+}
+
+/*
+ * Described in header
+ */
+bool child_sa_ts_lists_match(child_sa_t *child, traffic_selector_list_t *src,
+							 traffic_selector_list_t *dst)
+{
+	private_child_sa_t *this = (private_child_sa_t*)child;
+
+	return src && dst &&
+		   is_ts_list_match(src, this->my_ts) &&
+		   is_ts_list_match(dst, this->other_ts);
 }

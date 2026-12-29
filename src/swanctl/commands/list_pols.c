@@ -86,7 +86,8 @@ CALLBACK(policies, int,
 	pol = hashtable_create(hashtable_hash_str, hashtable_equals_str, 1);
 	ret = vici_parse_cb(res, NULL, policy_values, policy_list, pol);
 
-	printf("%s, %s\n", name, pol->get(pol, "mode"));
+	printf("%s, reqid %s, %s\n", name, pol->get(pol, "reqid"),
+		   pol->get(pol, "mode"));
 	print_label("  label:  ", pol->get(pol, "label"));
 	printf("  local:  %s\n", pol->get(pol, "local-ts"));
 	printf("  remote: %s\n", pol->get(pol, "remote-ts"));
@@ -112,8 +113,9 @@ CALLBACK(list_cb, void,
 	}
 }
 
-static int list_pols(vici_conn_t *conn)
+static int list_pols()
 {
+	vici_conn_t *conn;
 	vici_req_t *req;
 	vici_res_t *res;
 	bool trap = FALSE, drop = FALSE, pass = FALSE;
@@ -151,6 +153,11 @@ static int list_pols(vici_conn_t *conn)
 				return command_usage("invalid --list-pols option");
 		}
 		break;
+	}
+
+	if (!command_connect_vici(&conn))
+	{
+		return errno;
 	}
 	if (!trap && !drop && !pass)
 	{

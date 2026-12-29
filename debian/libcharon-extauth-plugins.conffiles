@@ -1,0 +1,2 @@
+remove-on-upgrade /etc/strongswan.d/charon/xauth-generic.conf
+remove-on-upgrade /etc/strongswan.d/charon-cmd/xauth-generic.conf

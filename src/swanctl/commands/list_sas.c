@@ -129,9 +129,18 @@ CALLBACK(child_sas, int,
 	ret = vici_parse_cb(res, NULL, sa_values, sa_list, child);
 	if (ret == 0)
 	{
-		printf("  %s: #%s, reqid %s, %s, %s%s, %s:",
+		printf("  %s: #%s, reqid %s",
 			child->get(child, "name"), child->get(child, "uniqueid"),
-			child->get(child, "reqid"), child->get(child, "state"),
+			child->get(child, "reqid"));
+
+		if (child->get(child, "per-cpu-sas"))
+		{
+			printf(", cpu %s",
+				   child->get(child, "cpu") ?: "-");
+		}
+
+		printf(", %s, %s%s, %s:",
+			child->get(child, "state"),
 			child->get(child, "mode"),
 			child->get(child, "encap") ? "-in-UDP" : "",
 			child->get(child, "protocol"));
@@ -387,8 +396,9 @@ CALLBACK(list_cb, void,
 	}
 }
 
-static int list_sas(vici_conn_t *conn)
+static int list_sas()
 {
+	vici_conn_t *conn;
 	vici_req_t *req;
 	vici_res_t *res;
 	bool noblock = FALSE;
@@ -429,6 +439,11 @@ static int list_sas(vici_conn_t *conn)
 				return command_usage("invalid --list-sas option");
 		}
 		break;
+	}
+
+	if (!command_connect_vici(&conn))
+	{
+		return errno;
 	}
 	if (vici_register(conn, "list-sa", list_cb, &format) != 0)
 	{
@@ -481,8 +496,9 @@ CALLBACK(close_cb, void,
 	send_sigint();
 }
 
-static int monitor_sas(vici_conn_t *conn)
+static int monitor_sas()
 {
+	vici_conn_t *conn;
 	command_format_options_t format = COMMAND_FORMAT_NONE;
 	char *arg;
 	int ret = 0;
@@ -507,6 +523,10 @@ static int monitor_sas(vici_conn_t *conn)
 		break;
 	}
 
+	if (!command_connect_vici(&conn))
+	{
+		return errno;
+	}
 	vici_on_close(conn, close_cb, &ret);
 
 	if (vici_register(conn, "ike-updown", list_cb, &format) != 0)

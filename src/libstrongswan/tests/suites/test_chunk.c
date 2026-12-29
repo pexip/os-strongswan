@@ -76,14 +76,18 @@ START_TEST(test_chunk_equals_const)
 
 	chunk_a = chunk;
 	ck_assert(!chunk_equals_const(chunk_a, chunk_b));
+	ck_assert(!chunk_equals_const(chunk_b, chunk_a));
 	chunk_b = chunk;
 	ck_assert(chunk_equals_const(chunk_a, chunk_b));
+	ck_assert(chunk_equals_const(chunk_b, chunk_a));
 
 	chunk_b = chunk_from_str("asdf");
 	ck_assert(!chunk_equals_const(chunk_a, chunk_b));
+	ck_assert(!chunk_equals_const(chunk_b, chunk_a));
 
 	chunk_b = chunk_from_str("chunk");
 	ck_assert(chunk_equals_const(chunk_a, chunk_b));
+	ck_assert(chunk_equals_const(chunk_b, chunk_a));
 }
 END_TEST
 
@@ -93,20 +97,24 @@ END_TEST
 
 static struct {
 	int result;
+	int result_prefix;
 	chunk_t a;
 	chunk_t b;
 } compare_data[] = {
-	{ 0, { NULL, 0 }, { NULL, 0 }},
-	{ 0, chunk_from_chars(0x00), chunk_from_chars(0x00)},
-	{-1, chunk_from_chars(0x00), chunk_from_chars(0x01)},
-	{ 1, chunk_from_chars(0x01), chunk_from_chars(0x00)},
-	{ 0, chunk_from_chars(0x00, 0x00), chunk_from_chars(0x00, 0x00)},
-	{-1, chunk_from_chars(0x00, 0x00), chunk_from_chars(0x00, 0x01)},
-	{ 1, chunk_from_chars(0x00, 0x01), chunk_from_chars(0x00, 0x00)},
-	{-1, chunk_from_chars(0x00, 0x00), chunk_from_chars(0x01, 0x00)},
-	{ 1, chunk_from_chars(0x01, 0x00), chunk_from_chars(0x00, 0x00)},
-	{-1, chunk_from_chars(0xff), chunk_from_chars(0x00, 0x00)},
-	{ 1, chunk_from_chars(0x00, 0x00), chunk_from_chars(0xff)},
+	{ 0,  0, { NULL, 0 }, { NULL, 0 }},
+	{ 0,  0, chunk_from_chars(0x00), chunk_from_chars(0x00)},
+	{-1, -1, chunk_from_chars(0x00), chunk_from_chars(0x01)},
+	{ 1,  1, chunk_from_chars(0x01), chunk_from_chars(0x00)},
+	{ 0,  0, chunk_from_chars(0x00, 0x00), chunk_from_chars(0x00, 0x00)},
+	{-1, -1, chunk_from_chars(0x00, 0x00), chunk_from_chars(0x00, 0x01)},
+	{ 1,  1, chunk_from_chars(0x00, 0x01), chunk_from_chars(0x00, 0x00)},
+	{-1, -1, chunk_from_chars(0x00, 0x00), chunk_from_chars(0x01, 0x00)},
+	{ 1,  1, chunk_from_chars(0x01, 0x00), chunk_from_chars(0x00, 0x00)},
+	{-1,  1, chunk_from_chars(0xff), chunk_from_chars(0x00, 0x00)},
+	{ 1, -1, chunk_from_chars(0x00, 0x00), chunk_from_chars(0xff)},
+	{-1, -1, chunk_from_chars(0x01), chunk_from_chars(0xff, 0x00)},
+	{-1, -1, chunk_from_chars(0x01), chunk_from_chars(0x01, 0x00)},
+	{ 1,  1, chunk_from_chars(0x01, 0x00), chunk_from_chars(0x01)},
 };
 
 START_TEST(test_compare)
@@ -115,6 +123,18 @@ START_TEST(test_compare)
 
 	result = chunk_compare(compare_data[_i].a, compare_data[_i].b);
 	expected = compare_data[_i].result;
+	ck_assert((result == 0 && expected == 0) ||
+			  (result < 0 && expected < 0) ||
+			  (result > 0 && expected > 0));
+}
+END_TEST
+
+START_TEST(test_compare_prefix)
+{
+	int result, expected;
+
+	result = chunk_compare_prefix(compare_data[_i].a, compare_data[_i].b);
+	expected = compare_data[_i].result_prefix;
 	ck_assert((result == 0 && expected == 0) ||
 			  (result < 0 && expected < 0) ||
 			  (result > 0 && expected > 0));
@@ -1018,11 +1038,58 @@ START_TEST(test_chunk_map)
 }
 END_TEST
 
+START_TEST(test_chunk_map_fd)
+{
+	chunk_t *map, contents = chunk_from_chars(0x01,0x02,0x03,0x04,0x05);
+#ifdef WIN32
+	char *path = "C:\\Windows\\Temp\\strongswan-chunk-map-fd-test";
+#else
+	char *path = "/tmp/strongswan-chunk-map-fd-test";
+#endif
+	int fd, flags = 0;
+#ifdef WIN32
+	flags |= O_BINARY;
+#endif
+
+	ck_assert(chunk_write(contents, path, 022, TRUE));
+
+	/* read */
+	fd = open(path, flags | O_RDONLY);
+	ck_assert(fd != -1);
+	map = chunk_map_fd(fd, FALSE);
+	ck_assert(map != NULL);
+	ck_assert_msg(chunk_equals(*map, contents), "%B", map);
+	/* altering mapped chunk should not hurt */
+	*map = chunk_empty;
+	ck_assert(chunk_unmap(map));
+
+	/* write */
+	fd = open(path, flags | O_RDWR);
+	ck_assert(fd != -1);
+	map = chunk_map_fd(fd, TRUE);
+	ck_assert(map != NULL);
+	ck_assert_msg(chunk_equals(*map, contents), "%B", map);
+	map->ptr[0] = 0x06;
+	ck_assert(chunk_unmap(map));
+
+	/* verify write */
+	contents.ptr[0] = 0x06;
+	fd = open(path, flags | O_RDONLY);
+	ck_assert(fd != -1);
+	map = chunk_map_fd(fd, FALSE);
+	ck_assert(map != NULL);
+	ck_assert_msg(chunk_equals(*map, contents), "%B", map);
+	ck_assert(chunk_unmap(map));
+
+	unlink(path);
+}
+END_TEST
+
 START_TEST(test_chunk_map_clear)
 {
 	chunk_t *map, contents = chunk_from_chars(0x01,0x02,0x03,0x04,0x05);
 #ifdef WIN32
-	char *path = "C:\\Windows\\Temp\\strongswan-chunk-map-test";
+	char *path = "C:\\Windows\\Temp\\strongswan-chunk-map-clear-test";
 #else
 	char *path = "/tmp/strongswan-chunk-map-clear-test";
 #endif
@@ -1200,6 +1267,7 @@ Suite *chunk_suite_create()
 
 	tc = tcase_create("chunk_compare");
 	tcase_add_loop_test(tc, test_compare, 0, countof(compare_data));
+	tcase_add_loop_test(tc, test_compare_prefix, 0, countof(compare_data));
 	suite_add_tcase(s, tc);
 
 	tc = tcase_create("clear");
@@ -1262,6 +1330,7 @@ Suite *chunk_suite_create()
 
 	tc = tcase_create("chunk_map");
 	tcase_add_test(tc, test_chunk_map);
+	tcase_add_test(tc, test_chunk_map_fd);
 	tcase_add_test(tc, test_chunk_map_clear);
 	suite_add_tcase(s, tc);
 

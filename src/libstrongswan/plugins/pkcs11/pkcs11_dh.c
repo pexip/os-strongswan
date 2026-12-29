@@ -80,6 +80,11 @@ struct private_pkcs11_dh_t {
 	 */
 	CK_MECHANISM_TYPE mech_derive;
 
+	/**
+	 * Length of the shared secret to derive, 0 to let the token decide
+	 */
+	CK_ULONG secret_len;
+
 };
 
 /**
@@ -91,20 +96,53 @@ static bool derive_secret(private_pkcs11_dh_t *this, chunk_t other)
 {
 	CK_OBJECT_CLASS klass = CKO_SECRET_KEY;
 	CK_KEY_TYPE type = CKK_GENERIC_SECRET;
+	CK_BBOOL ck_false = CK_FALSE, ck_true = CK_TRUE;
 	CK_ATTRIBUTE attr[] = {
 		{ CKA_CLASS, &klass, sizeof(klass) },
 		{ CKA_KEY_TYPE, &type, sizeof(type) },
+		{ CKA_SENSITIVE, &ck_false, sizeof(ck_false) },
+		{ CKA_EXTRACTABLE, &ck_true, sizeof(ck_true) },
+		{ CKA_VALUE_LEN, &this->secret_len, sizeof(this->secret_len) },
 	};
 	CK_MECHANISM mech = {
 		this->mech_derive,
 		other.ptr,
 		other.len,
 	};
+	CK_ECDH1_DERIVE_PARAMS ecdh_params = {
+		CKD_NULL,
+		0,
+		NULL,
+		other.len,
+		other.ptr,
+	};
+	CK_ULONG attr_count = countof(attr);
 	CK_OBJECT_HANDLE secret;
 	CK_RV rv;
 
+	if (!this->secret_len)
+	{	/* CKA_VALUE_LEN is the last attribute, only pass it if we know it */
+		attr_count--;
+	}
+
+	switch (this->group)
+	{
+		case ECP_192_BIT:
+		case ECP_224_BIT:
+		case ECP_256_BIT:
+		case ECP_384_BIT:
+		case ECP_521_BIT:
+		{
+			mech.pParameter = &ecdh_params;
+			mech.ulParameterLen = sizeof(ecdh_params);
+			break;
+		}
+		default:
+			break;
+	}
+
 	rv = this->lib->f->C_DeriveKey(this->session, &mech, this->pri_key,
-								   attr, countof(attr), &secret);
+								   attr, attr_count, &secret);
 	if (rv != CKR_OK)
 	{
 		DBG1(DBG_CFG, "C_DeriveKey() error: %N", ck_rv_names, rv);
@@ -122,7 +160,7 @@ static bool derive_secret(private_pkcs11_dh_t *this, chunk_t other)
 METHOD(key_exchange_t, set_public_key, bool,
 	private_pkcs11_dh_t *this, chunk_t value)
 {
-	if (!key_exchange_verify_pubkey(this->group, value))
+	if (!key_exchange_check_pubkey_len(this->group, value))
 	{
 		return FALSE;
 	}
@@ -137,16 +175,7 @@ METHOD(key_exchange_t, set_public_key, bool,
 		case ECP_521_BIT:
 		{	/* we expect the public value to just be the concatenated x and y
 			 * coordinates, so we tag the value as an uncompressed ECPoint */
-			chunk_t tag = chunk_from_chars(0x04);
-			chunk_t pubkey = chunk_cata("cc", tag, value);
-			CK_ECDH1_DERIVE_PARAMS params = {
-				CKD_NULL,
-				0,
-				NULL,
-				pubkey.len,
-				pubkey.ptr,
-			};
-			this->other = chunk_clone(chunk_from_thing(params));
+			this->other = chunk_cat("cc", chunk_from_chars(0x04), value);
 			break;
 		}
 		default:
@@ -368,7 +397,7 @@ static pkcs11_dh_t *create_ecp(key_exchange_method_t group, chunk_t ecparam)
 			return &this->public;
 		}
 		chunk_free(&ecparam);
-		free(this);
+		destroy(this);
 	}
 	return NULL;
 }
@@ -384,11 +413,14 @@ static pkcs11_dh_t *create_modp(key_exchange_method_t group, size_t exp_len,
 
 	if (this)
 	{
+		/* some tokens, like SoftHSM, require CKA_VALUE_LEN to derive a generic
+		 * secret, which for MODP is the length of the prime */
+		this->secret_len = p.len;
 		if (generate_key_pair_modp(this, exp_len, g, p))
 		{
 			return &this->public;
 		}
-		free(this);
+		destroy(this);
 	}
 	return NULL;
 }
@@ -403,13 +435,13 @@ static chunk_t ecparams_lookup(key_exchange_method_t group)
 		case ECP_192_BIT:
 			return asn1_build_known_oid(OID_PRIME192V1);
 		case ECP_224_BIT:
-			return asn1_build_known_oid(OID_SECT224R1);
+			return asn1_build_known_oid(OID_SECP224R1);
 		case ECP_256_BIT:
 			return asn1_build_known_oid(OID_PRIME256V1);
 		case ECP_384_BIT:
-			return asn1_build_known_oid(OID_SECT384R1);
+			return asn1_build_known_oid(OID_SECP384R1);
 		case ECP_521_BIT:
-			return asn1_build_known_oid(OID_SECT521R1);
+			return asn1_build_known_oid(OID_SECP521R1);
 		default:
 			break;
 	}

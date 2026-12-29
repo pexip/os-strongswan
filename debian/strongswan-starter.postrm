@@ -31,12 +31,6 @@ case "$1" in
 esac
 
 if [ "$1" = "purge" ] ; then
-        if getent passwd strongswan>/dev/null; then
-                if which deluser > /dev/null; then
-                        deluser --system strongswan
-                fi
-        fi
-
         rm -rf /etc/ipsec.d/
         rm -rf /var/run/pluto/
         rm -rf /var/lib/strongswan/

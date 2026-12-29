@@ -1,0 +1,1 @@
+u! strongswan -:nogroup - /var/lib/strongswan /usr/sbin/nologin

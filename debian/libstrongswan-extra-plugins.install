@@ -9,7 +9,6 @@ usr/lib/ipsec/plugins/libstrongswan-ctr.so
 usr/lib/ipsec/plugins/libstrongswan-curl.so
 usr/lib/ipsec/plugins/libstrongswan-curve25519.so
 usr/lib/ipsec/plugins/libstrongswan-fips-prf.so
-usr/lib/ipsec/plugins/libstrongswan-gcrypt.so
 usr/lib/ipsec/plugins/libstrongswan-gmp.so
 usr/lib/ipsec/plugins/libstrongswan-hmac.so
 usr/lib/ipsec/plugins/libstrongswan-kdf.so
@@ -34,7 +33,6 @@ usr/share/strongswan/templates/config/plugins/ctr.conf
 usr/share/strongswan/templates/config/plugins/curl.conf
 usr/share/strongswan/templates/config/plugins/curve25519.conf
 usr/share/strongswan/templates/config/plugins/fips-prf.conf
-usr/share/strongswan/templates/config/plugins/gcrypt.conf
 usr/share/strongswan/templates/config/plugins/gmp.conf
 usr/share/strongswan/templates/config/plugins/hmac.conf
 usr/share/strongswan/templates/config/plugins/kdf.conf
@@ -50,7 +48,7 @@ usr/share/strongswan/templates/config/plugins/sha2.conf
 usr/share/strongswan/templates/config/plugins/test-vectors.conf
 # usr/share/strongswan/templates/config/plugins/tpm.conf
 usr/share/strongswan/templates/config/plugins/xcbc.conf
-# configuration files
+# charon configuration files
 etc/strongswan.d/charon/aes.conf
 etc/strongswan.d/charon/ccm.conf
 etc/strongswan.d/charon/chapoly.conf
@@ -59,7 +57,6 @@ etc/strongswan.d/charon/ctr.conf
 etc/strongswan.d/charon/curl.conf
 etc/strongswan.d/charon/curve25519.conf
 etc/strongswan.d/charon/fips-prf.conf
-etc/strongswan.d/charon/gcrypt.conf
 etc/strongswan.d/charon/gmp.conf
 etc/strongswan.d/charon/hmac.conf
 etc/strongswan.d/charon/kdf.conf
@@ -75,6 +72,49 @@ etc/strongswan.d/charon/sha2.conf
 etc/strongswan.d/charon/test-vectors.conf
 # etc/strongswan.d/charon/tpm.conf
 etc/strongswan.d/charon/xcbc.conf
+# charon-cmd configuration files
+etc/strongswan.d/charon-cmd/aes.conf
+etc/strongswan.d/charon-cmd/ccm.conf
+etc/strongswan.d/charon-cmd/chapoly.conf
+etc/strongswan.d/charon-cmd/cmac.conf
+etc/strongswan.d/charon-cmd/ctr.conf
+etc/strongswan.d/charon-cmd/curl.conf
+etc/strongswan.d/charon-cmd/curve25519.conf
+etc/strongswan.d/charon-cmd/fips-prf.conf
+etc/strongswan.d/charon-cmd/gmp.conf
+etc/strongswan.d/charon-cmd/hmac.conf
+etc/strongswan.d/charon-cmd/kdf.conf
+etc/strongswan.d/charon-cmd/ldap.conf
+etc/strongswan.d/charon-cmd/md5.conf
+etc/strongswan.d/charon-cmd/mgf1.conf
+etc/strongswan.d/charon-cmd/pkcs11.conf
+etc/strongswan.d/charon-cmd/pkcs12.conf
+etc/strongswan.d/charon-cmd/rc2.conf
+etc/strongswan.d/charon-cmd/sha1.conf
+etc/strongswan.d/charon-cmd/sha2.conf
+# etc/strongswan.d/charon-cmd/tpm.conf
+etc/strongswan.d/charon-cmd/xcbc.conf
+# charon-nm configuration files
+etc/strongswan.d/charon-nm/aes.conf
+etc/strongswan.d/charon-nm/ccm.conf
+etc/strongswan.d/charon-nm/chapoly.conf
+etc/strongswan.d/charon-nm/cmac.conf
+etc/strongswan.d/charon-nm/ctr.conf
+etc/strongswan.d/charon-nm/curl.conf
+etc/strongswan.d/charon-nm/curve25519.conf
+etc/strongswan.d/charon-nm/fips-prf.conf
+etc/strongswan.d/charon-nm/gmp.conf
+etc/strongswan.d/charon-nm/hmac.conf
+etc/strongswan.d/charon-nm/kdf.conf
+etc/strongswan.d/charon-nm/ldap.conf
+etc/strongswan.d/charon-nm/md5.conf
+etc/strongswan.d/charon-nm/mgf1.conf
+etc/strongswan.d/charon-nm/pkcs11.conf
+etc/strongswan.d/charon-nm/rc2.conf
+etc/strongswan.d/charon-nm/sha1.conf
+etc/strongswan.d/charon-nm/sha2.conf
+# etc/strongswan.d/charon-nm/tpm.conf
+etc/strongswan.d/charon-nm/xcbc.conf
 # TPM libs
 # usr/lib/ipsec/libtpmtss.so.*
 # usr/lib/ipsec/libtpmtss.so
