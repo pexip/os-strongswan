@@ -222,8 +222,8 @@ endif
 override_dh_installinit:
 	dh_installinit --name=ipsec
 
-override_dh_systemd_start:
-	dh_systemd_start --no-start
+override_dh_installsystemd:
+	dh_installsystemd --no-start
 
 override_dh_installchangelogs:
 	dh_installchangelogs NEWS
