@@ -98,7 +98,7 @@ static bool establish(private_main_mode_t *this)
 		return FALSE;
 	}
 
-	DBG0(DBG_IKE, "IKE_SA %s[%d] established between %H[%Y]...%H[%Y]",
+	DBG0(DBG_IKE, "IKE_SA %s[%u] established between %H[%Y]...%H[%Y]",
 		 this->ike_sa->get_name(this->ike_sa),
 		 this->ike_sa->get_unique_id(this->ike_sa),
 		 this->ike_sa->get_my_host(this->ike_sa),
@@ -247,7 +247,7 @@ METHOD(task_t, build_i, status_t,
 			linked_list_t *proposals;
 			packet_t *packet;
 
-			DBG0(DBG_IKE, "initiating Main Mode IKE_SA %s[%d] to %H",
+			DBG0(DBG_IKE, "initiating Main Mode IKE_SA %s[%u] to %H",
 				 this->ike_sa->get_name(this->ike_sa),
 				 this->ike_sa->get_unique_id(this->ike_sa),
 				 this->ike_sa->get_other_host(this->ike_sa));
@@ -271,7 +271,7 @@ METHOD(task_t, build_i, status_t,
 																 FALSE);
 			}
 			this->lifetime += this->peer_cfg->get_over_time(this->peer_cfg);
-			proposals = ike_cfg->get_proposals(ike_cfg);
+			proposals = ike_cfg->get_proposals(ike_cfg, TRUE);
 			sa_payload = sa_payload_create_from_proposals_v1(proposals,
 									this->lifetime, 0, this->method, MODE_NONE,
 									ENCAP_NONE, 0);
@@ -575,7 +575,8 @@ METHOD(task_t, build_r, status_t,
 			}
 			if (this->ph1->has_virtual_ip(this->ph1, this->peer_cfg))
 			{
-				if (this->peer_cfg->use_pull_mode(this->peer_cfg))
+				if (!this->peer_cfg->has_option(this->peer_cfg,
+												OPT_IKEV1_PUSH_MODE))
 				{
 					this->ike_sa->queue_task(this->ike_sa,
 						(task_t*)mode_config_create(this->ike_sa, TRUE, TRUE));
@@ -583,7 +584,8 @@ METHOD(task_t, build_r, status_t,
 			}
 			else if (this->ph1->has_pool(this->ph1, this->peer_cfg))
 			{
-				if (!this->peer_cfg->use_pull_mode(this->peer_cfg))
+				if (this->peer_cfg->has_option(this->peer_cfg,
+											   OPT_IKEV1_PUSH_MODE))
 				{
 					if (job)
 					{
@@ -758,7 +760,8 @@ METHOD(task_t, process_i, status_t,
 			/* check for and prepare mode config push/pull */
 			if (this->ph1->has_virtual_ip(this->ph1, this->peer_cfg))
 			{
-				if (this->peer_cfg->use_pull_mode(this->peer_cfg))
+				if (!this->peer_cfg->has_option(this->peer_cfg,
+												OPT_IKEV1_PUSH_MODE))
 				{
 					this->ike_sa->queue_task(this->ike_sa,
 						(task_t*)mode_config_create(this->ike_sa, TRUE, TRUE));
@@ -770,7 +773,8 @@ METHOD(task_t, process_i, status_t,
 			}
 			else if (this->ph1->has_pool(this->ph1, this->peer_cfg))
 			{
-				if (this->peer_cfg->use_pull_mode(this->peer_cfg))
+				if (!this->peer_cfg->has_option(this->peer_cfg,
+												OPT_IKEV1_PUSH_MODE))
 				{
 					schedule_timeout(this->ike_sa);
 				}

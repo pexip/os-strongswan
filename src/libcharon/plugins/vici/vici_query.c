@@ -82,6 +82,42 @@ ENUM(vici_counter_type_names,
 	"info-out-resp",
 );
 
+ENUM(alert_names, ALERT_RADIUS_NOT_RESPONDING, ALERT_CERT_POLICY_VIOLATION,
+	"radius-not-responding",
+	"shutdown-signal",
+	"local-auth-failed",
+	"peer-auth-failed",
+	"peer-addr-failed",
+	"peer-init-unreachable",
+	"invalid-ike-spi",
+	"parse-error-header",
+	"parse-error-body",
+	"retransmit-send",
+	"retransmit-send-cleared",
+	"retransmit-send-timeout",
+	"retransmit-receive",
+	"half-open-timeout",
+	"proposal-mismatch-ike",
+	"proposal-mismatch-child",
+	"ts-mismatch",
+	"ts-narrowed",
+	"install-child-sa-failed",
+	"install-child-policy-failed",
+	"unique-replace",
+	"unique-keep",
+	"keep-on-child-sa-failure",
+	"vip-failure",
+	"authorization-failed",
+	"ike-sa-expired",
+	"cert-expired",
+	"cert-revoked",
+	"cert-validation-failed",
+	"cert-no-issuer",
+	"cert-untrusted-root",
+	"cert-exceeded-path-len",
+	"cert-policy-violation",
+);
+
 typedef struct private_vici_query_t private_vici_query_t;
 
 /**
@@ -173,6 +209,81 @@ static void list_label(vici_builder_t *b, child_sa_t *child, child_cfg_t *cfg)
 }
 
 /**
+ * Print all algorithms of the given type
+ */
+static void list_transforms(vici_builder_t *b, proposal_t *proposal, char *name,
+							transform_type_t type)
+{
+	enumerator_t *enumerator;
+	enum_name_t *names;
+	char buf[BUF_LEN];
+	uint16_t alg, ks;
+	bool first = TRUE;
+
+	names = transform_get_enum_names(type);
+
+	enumerator = proposal->create_enumerator(proposal, type);
+	while (enumerator->enumerate(enumerator, &alg, &ks))
+	{
+		if (first)
+		{
+			b->begin_list(b, name);
+			first = FALSE;
+		}
+		buf[0] = '\0';
+		if (ks)
+		{
+			snprintf(buf, sizeof(buf), "_%u", ks);
+		}
+		b->add_li(b, "%N%s", names, alg, buf);
+	}
+	enumerator->destroy(enumerator);
+
+	if (!first)
+	{
+		b->end_list(b);
+	}
+}
+
+/**
+ * List proposals for a config
+ */
+static void list_proposals(vici_builder_t *b, linked_list_t *proposals,
+						   char *label, protocol_id_t protocol)
+{
+	enumerator_t *enumerator;
+	proposal_t *proposal;
+	char buf[BUF_LEN];
+	u_int num = 0;
+
+	b->begin_section(b, label);
+	enumerator = proposals->create_enumerator(proposals);
+	while (enumerator->enumerate(enumerator, &proposal))
+	{
+		if (proposal->get_protocol(proposal) == protocol)
+		{
+			snprintf(buf, sizeof(buf), "%u", num++);
+			b->begin_section(b, buf);
+			list_transforms(b, proposal, "encr", ENCRYPTION_ALGORITHM);
+			list_transforms(b, proposal, "integ", INTEGRITY_ALGORITHM);
+			list_transforms(b, proposal, "prf", PSEUDO_RANDOM_FUNCTION);
+			list_transforms(b, proposal, "ke", KEY_EXCHANGE_METHOD);
+			list_transforms(b, proposal, "ake1", ADDITIONAL_KEY_EXCHANGE_1);
+			list_transforms(b, proposal, "ake2", ADDITIONAL_KEY_EXCHANGE_2);
+			list_transforms(b, proposal, "ake3", ADDITIONAL_KEY_EXCHANGE_3);
+			list_transforms(b, proposal, "ake4", ADDITIONAL_KEY_EXCHANGE_4);
+			list_transforms(b, proposal, "ake5", ADDITIONAL_KEY_EXCHANGE_5);
+			list_transforms(b, proposal, "ake6", ADDITIONAL_KEY_EXCHANGE_6);
+			list_transforms(b, proposal, "ake7", ADDITIONAL_KEY_EXCHANGE_7);
+			list_transforms(b, proposal, "sn", EXTENDED_SEQUENCE_NUMBERS);
+			b->end_section(b);
+		}
+	}
+	enumerator->destroy(enumerator);
+	b->end_section(b);
+}
+
+/**
  * List additional key exchanges
  */
 static void list_ake(vici_builder_t *b, proposal_t *proposal)
@@ -200,7 +311,7 @@ static void list_child_ipsec(vici_builder_t *b, child_sa_t *child)
 {
 	proposal_t *proposal;
 	uint16_t alg, ks;
-	uint32_t if_id;
+	uint32_t if_id, cpu;
 
 	b->add_kv(b, "protocol", "%N", protocol_id_names,
 			  child->get_protocol(child));
@@ -228,6 +339,15 @@ static void list_child_ipsec(vici_builder_t *b, child_sa_t *child)
 	if (if_id)
 	{
 		b->add_kv(b, "if-id-out", "%.8x", if_id);
+	}
+	if (child->use_per_cpu(child))
+	{
+		b->add_kv(b, "per-cpu-sas", "yes");
+	}
+	cpu = child->get_cpu(child);
+	if (cpu != CPU_ID_MAX)
+	{
+		b->add_kv(b, "cpu", "%u", cpu);
 	}
 
 	proposal = child->get_proposal(child);
@@ -629,6 +749,7 @@ static void raise_policy(private_vici_query_t *this, u_int id, char *ike,
 	snprintf(buf, sizeof(buf), "%s/%s", ike, child->get_name(child));
 	b->begin_section(b, buf);
 	b->add_kv(b, "child", "%s", child->get_name(child));
+	b->add_kv(b, "reqid", "%u", child->get_reqid(child));
 	b->add_kv(b, "ike", "%s", ike);
 
 	list_mode(b, child, NULL);
@@ -684,7 +805,7 @@ static void raise_policy_cfg(private_vici_query_t *this, u_int id, char *ike,
 	list_label(b, NULL, cfg);
 
 	b->begin_list(b, "local-ts");
-	list = cfg->get_traffic_selectors(cfg, TRUE, NULL, NULL, FALSE);
+	list = cfg->get_traffic_selectors(cfg, TRUE, NULL);
 	enumerator = list->create_enumerator(list);
 	while (enumerator->enumerate(enumerator, &ts))
 	{
@@ -695,7 +816,7 @@ static void raise_policy_cfg(private_vici_query_t *this, u_int id, char *ike,
 	b->end_list(b /* local-ts */);
 
 	b->begin_list(b, "remote-ts");
-	list = cfg->get_traffic_selectors(cfg, FALSE, NULL, NULL, FALSE);
+	list = cfg->get_traffic_selectors(cfg, FALSE, NULL);
 	enumerator = list->create_enumerator(list);
 	while (enumerator->enumerate(enumerator, &ts))
 	{
@@ -946,14 +1067,23 @@ CALLBACK(list_conns, vici_message_t*,
 		tokens->destroy(tokens);
 		b->end_list(b);
 
+		b->add_kv(b, "local_port", "%u",
+				  ike_cfg->get_my_port(ike_cfg));
+		b->add_kv(b, "remote_port", "%u",
+				  ike_cfg->get_other_port(ike_cfg));
+
 		b->add_kv(b, "version", "%N", ike_version_names,
-			peer_cfg->get_ike_version(peer_cfg));
+				  peer_cfg->get_ike_version(peer_cfg));
 		b->add_kv(b, "reauth_time", "%u",
-			peer_cfg->get_reauth_time(peer_cfg, FALSE));
+				  peer_cfg->get_reauth_time(peer_cfg, FALSE));
 		b->add_kv(b, "rekey_time", "%u",
-			peer_cfg->get_rekey_time(peer_cfg, FALSE));
+				  peer_cfg->get_rekey_time(peer_cfg, FALSE));
 		b->add_kv(b, "unique", "%N", unique_policy_names,
-			peer_cfg->get_unique_policy(peer_cfg));
+				  peer_cfg->get_unique_policy(peer_cfg));
+
+		list = ike_cfg->get_proposals(ike_cfg, FALSE);
+		list_proposals(b, list, "proposals", PROTO_IKE);
+		list->destroy_offset(list, offsetof(proposal_t, destroy));
 
 		dpd_delay = peer_cfg->get_dpd(peer_cfg);
 		if (dpd_delay)
@@ -972,7 +1102,7 @@ CALLBACK(list_conns, vici_message_t*,
 		{
 			b->add_kv(b, "ppk_id", "%Y", ppk_id);
 		}
-		if (peer_cfg->ppk_required(peer_cfg))
+		if (peer_cfg->has_option(peer_cfg, OPT_PPK_REQUIRED))
 		{
 			b->add_kv(b, "ppk_required", "yes");
 		}
@@ -1001,9 +1131,13 @@ CALLBACK(list_conns, vici_message_t*,
 			b->add_kv(b, "close_action", "%N", action_names,
 					  child_cfg->get_close_action(child_cfg));
 
+			list = child_cfg->get_proposals(child_cfg, FALSE, FALSE);
+			list_proposals(b, list, "esp_proposals", PROTO_ESP);
+			list_proposals(b, list, "ah_proposals", PROTO_AH);
+			list->destroy_offset(list, offsetof(proposal_t, destroy));
+
 			b->begin_list(b, "local-ts");
-			list = child_cfg->get_traffic_selectors(child_cfg, TRUE, NULL,
-													NULL, FALSE);
+			list = child_cfg->get_traffic_selectors(child_cfg, TRUE, NULL);
 			selectors = list->create_enumerator(list);
 			while (selectors->enumerate(selectors, &ts))
 			{
@@ -1014,8 +1148,7 @@ CALLBACK(list_conns, vici_message_t*,
 			b->end_list(b /* local-ts */);
 
 			b->begin_list(b, "remote-ts");
-			list = child_cfg->get_traffic_selectors(child_cfg, FALSE, NULL,
-													NULL, FALSE);
+			list = child_cfg->get_traffic_selectors(child_cfg, FALSE, NULL);
 			selectors = list->create_enumerator(list);
 			while (selectors->enumerate(selectors, &ts))
 			{
@@ -1627,14 +1760,14 @@ CALLBACK(stats, vici_message_t*,
 
 	b->begin_section(b, "workers");
 	b->add_kv(b, "total", "%d",
-		lib->processor->get_total_threads(lib->processor));
+			  lib->processor->get_total_threads(lib->processor));
 	b->add_kv(b, "idle", "%d",
-		lib->processor->get_idle_threads(lib->processor));
+			  lib->processor->get_idle_threads(lib->processor));
 	b->begin_section(b, "active");
 	for (i = 0; i < JOB_PRIO_MAX; i++)
 	{
 		b->add_kv(b, enum_to_name(job_priority_names, i), "%d",
-			lib->processor->get_working_threads(lib->processor, i));
+				  lib->processor->get_working_threads(lib->processor, i));
 	}
 	b->end_section(b);
 	b->end_section(b);
@@ -1643,12 +1776,12 @@ CALLBACK(stats, vici_message_t*,
 	for (i = 0; i < JOB_PRIO_MAX; i++)
 	{
 		b->add_kv(b, enum_to_name(job_priority_names, i), "%d",
-			lib->processor->get_job_load(lib->processor, i));
+				  lib->processor->get_job_load(lib->processor, i));
 	}
 	b->end_section(b);
 
 	b->add_kv(b, "scheduled", "%d",
-		lib->scheduler->get_job_load(lib->scheduler));
+			  lib->scheduler->get_job_load(lib->scheduler));
 
 	b->begin_section(b, "ikesas");
 	b->add_kv(b, "total", "%u",
@@ -1765,6 +1898,7 @@ static void manage_commands(private_vici_query_t *this, bool reg)
 	this->dispatcher->manage_event(this->dispatcher, "ike-update", reg);
 	this->dispatcher->manage_event(this->dispatcher, "child-updown", reg);
 	this->dispatcher->manage_event(this->dispatcher, "child-rekey", reg);
+	this->dispatcher->manage_event(this->dispatcher, "alert", reg);
 	manage_command(this, "list-sas", list_sas, reg);
 	manage_command(this, "list-policies", list_policies, reg);
 	manage_command(this, "list-conns", list_conns, reg);
@@ -1944,6 +2078,32 @@ METHOD(listener_t, child_rekey, bool,
 	return TRUE;
 }
 
+METHOD(listener_t, alert, bool,
+	private_vici_query_t *this, ike_sa_t *ike_sa, alert_t alert, va_list args)
+{
+	vici_builder_t *b;
+
+	if (!this->dispatcher->has_event_listeners(this->dispatcher, "alert"))
+	{
+		return TRUE;
+	}
+
+	b = vici_builder_create();
+	b->add_kv(b, "type", "%N", alert_names, alert);
+	if (ike_sa)
+	{
+		b->begin_section(b, "ike-sa");
+		b->begin_section(b, ike_sa->get_name(ike_sa));
+		list_ike(this, b, ike_sa, time_monotonic(NULL));
+		b->end_section(b);
+		b->end_section(b);
+	}
+
+	this->dispatcher->raise_event(this->dispatcher, "alert", 0, b->finalize(b));
+
+	return TRUE;
+}
+
 METHOD(vici_query_t, destroy, void,
 	private_vici_query_t *this)
 {
@@ -1961,6 +2121,7 @@ vici_query_t *vici_query_create(vici_dispatcher_t *dispatcher)
 	INIT(this,
 		.public = {
 			.listener = {
+				.alert = _alert,
 				.ike_updown = _ike_updown,
 				.ike_rekey = _ike_rekey,
 				.ike_update = _ike_update,

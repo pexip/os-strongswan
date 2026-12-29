@@ -731,6 +731,7 @@ static void get_key_strength(certificate_t *cert, auth_cfg_t *auth)
 				break;
 			case KEY_ECDSA:
 				auth->add(auth, AUTH_RULE_ECDSA_STRENGTH, strength);
+				auth_cfg_add_ecdsa_curve(auth, AUTH_RULE_ECDSA_CURVE, key);
 				break;
 			default:
 				break;
@@ -788,6 +789,7 @@ static bool verify_trust_chain(private_credential_manager_t *this,
 					DBG1(DBG_CFG, "  self-signed certificate \"%Y\" is not "
 						 "trusted", current->get_subject(current));
 					issuer->destroy(issuer);
+					signature_params_destroy(scheme);
 					call_hook(this, CRED_HOOK_UNTRUSTED_ROOT, current);
 					break;
 				}
@@ -805,6 +807,13 @@ static bool verify_trust_chain(private_credential_manager_t *this,
 				call_hook(this, CRED_HOOK_NO_ISSUER, current);
 				if (trusted)
 				{
+					if (!check_lifetime(this, current,
+										current != subject ? "issuer" : "subject",
+										pathlen, FALSE, auth))
+					{
+						trusted = FALSE;
+						break;
+					}
 					DBG1(DBG_CFG, "  reached end of incomplete trust chain for "
 						 "trusted certificate \"%Y\"",
 						 subject->get_subject(subject));
@@ -911,6 +920,7 @@ METHOD(enumerator_t, trusted_enumerate, bool,
 {
 	certificate_t *current, **cert;
 	auth_cfg_t **auth;
+	bool is_valid_self_signed = FALSE;
 
 	VA_ARGS_VGET(args, cert, auth);
 
@@ -934,19 +944,25 @@ METHOD(enumerator_t, trusted_enumerate, bool,
 			}
 			DBG1(DBG_CFG, "  using trusted certificate \"%Y\"",
 				 this->pretrusted->get_subject(this->pretrusted));
-			/* if we find a trusted self signed certificate, we just accept it.
-			 * However, in order to fulfill authorization rules, we try to build
-			 * the trust chain if it is not self signed */
-			if (issued_by(this->this, this->pretrusted, this->pretrusted, NULL) ||
+			/* if we find a trusted self-signed certificate, check expiry... */
+			if (issued_by(this->this, this->pretrusted, this->pretrusted, NULL))
+			{
+				if (!check_lifetime(this->this, this->pretrusted, "subject", 0,
+									TRUE, this->auth))
+				{
+					return FALSE;
+				}
+				this->auth->add(this->auth, AUTH_RULE_SUBJECT_CERT,
+								this->pretrusted->get_ref(this->pretrusted));
+				is_valid_self_signed = TRUE;
+			}
+			/* ...for non-self-signed certificates, verify the full trust chain
+			 * to fulfill authorization rules */
+			if (is_valid_self_signed ||
 				verify_trust_chain(this->this, this->pretrusted, this->auth,
 								   TRUE, this->online))
 			{
 				*cert = this->pretrusted;
-				if (!this->auth->get(this->auth, AUTH_RULE_SUBJECT_CERT))
-				{	/* add cert to auth info, if not returned by trustchain */
-					this->auth->add(this->auth, AUTH_RULE_SUBJECT_CERT,
-									this->pretrusted->get_ref(this->pretrusted));
-				}
 				if (auth)
 				{
 					*auth = this->auth;
@@ -1174,10 +1190,52 @@ static auth_cfg_t *build_trustchain(private_credential_manager_t *this,
 }
 
 /**
+ * Make sure the public key matches any configured ECDSA curve constraints.
+ *
+ * If any constraints are found, only ECDSA keys will be allowed.
+ */
+static bool match_ecdsa_curve(auth_cfg_t *auth, public_key_t *public)
+{
+	enumerator_t *enumerator;
+	auth_rule_t rule;
+	chunk_t curve;
+	char *allowed, *name = NULL;
+	bool constrained = FALSE, matched = FALSE;
+
+	if (!auth)
+	{
+		return TRUE;
+	}
+	enumerator = auth->create_enumerator(auth);
+	while (enumerator->enumerate(enumerator, &rule, &allowed))
+	{
+		if (rule == AUTH_RULE_IKE_ECDSA_CURVE)
+		{
+			constrained = TRUE;
+			if (!name && public->get_type(public) == KEY_ECDSA &&
+				public->get_encoding(public, PUBKEY_ECDSA_CURVE_DER, &curve))
+			{
+				name = ecdsa_curve_to_string(curve);
+				chunk_free(&curve);
+			}
+			if (name && streq(name, allowed))
+			{
+				matched = TRUE;
+				break;
+			}
+		}
+	}
+	enumerator->destroy(enumerator);
+	free(name);
+	return !constrained || matched;
+}
+
+/**
  * find a private key of a given certificate
  */
 static private_key_t *get_private_by_cert(private_credential_manager_t *this,
-										  certificate_t *cert, key_type_t type)
+										  auth_cfg_t *auth, certificate_t *cert,
+										  key_type_t type)
 {
 	private_key_t *private = NULL;
 	identification_t *keyid;
@@ -1187,7 +1245,8 @@ static private_key_t *get_private_by_cert(private_credential_manager_t *this,
 	public = cert->get_public_key(cert);
 	if (public)
 	{
-		if (public->get_fingerprint(public, KEYID_PUBKEY_SHA1, &chunk))
+		if (match_ecdsa_curve(auth, public) &&
+			public->get_fingerprint(public, KEYID_PUBKEY_SHA1, &chunk))
 		{
 			keyid = identification_create_from_encoding(ID_KEY_ID, chunk);
 			private = get_private_by_keyid(this, type, keyid);
@@ -1253,7 +1312,7 @@ METHOD(credential_manager_t, get_private, private_key_t*,
 		{
 			if (rule == AUTH_RULE_SUBJECT_CERT)
 			{
-				private = get_private_by_cert(this, cert, type);
+				private = get_private_by_cert(this, NULL, cert, type);
 				if (private)
 				{
 					trustchain = build_trustchain(this, cert, auth, &found_anchor);
@@ -1289,7 +1348,7 @@ METHOD(credential_manager_t, get_private, private_key_t*,
 			enumerator = create_cert_enumerator(this, CERT_ANY, type, id, FALSE);
 			while (enumerator->enumerate(enumerator, &cert))
 			{
-				private = get_private_by_cert(this, cert, type);
+				private = get_private_by_cert(this, auth, cert, type);
 				if (private)
 				{
 					trustchain = build_trustchain(this, cert, auth, &found_anchor);
@@ -1338,7 +1397,7 @@ METHOD(credential_manager_t, get_private, private_key_t*,
 		enumerator = create_cert_enumerator(this, CERT_ANY, type, id, FALSE);
 		while (enumerator->enumerate(enumerator, &cert))
 		{
-			private = get_private_by_cert(this, cert, type);
+			private = get_private_by_cert(this, NULL, cert, type);
 			if (private)
 			{
 				break;

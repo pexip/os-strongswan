@@ -147,11 +147,16 @@ struct key_exchange_t {
 	 *
 	 * See the interface description on how this method is used with KEMs.
 	 *
+	 * @note On initiators, this is expected to return the same value when
+	 * called multiple times.
+	 *
 	 * @param value		public key (allocated)
 	 * @return			TRUE if public key retrieved
 	 */
 	bool (*get_public_key)(key_exchange_t *this, chunk_t *value)
 		__attribute__((warn_unused_result));
+
+#ifdef TESTABLE_KE
 
 	/**
 	 * Set a seed used for the derivation of private key material.
@@ -166,6 +171,8 @@ struct key_exchange_t {
 	 */
 	bool (*set_seed)(key_exchange_t *this, chunk_t value, drbg_t *drbg)
 		__attribute__((warn_unused_result));
+
+#endif /* TESTABLE_KE */
 
 	/**
 	 * Get the key exchange method used.
@@ -243,13 +250,13 @@ bool key_exchange_is_ecdh(key_exchange_method_t ke);
 bool key_exchange_is_kem(key_exchange_method_t ke);
 
 /**
- * Check if a public key is valid for given key exchange method.
+ * Check if a public key's length is valid for the given key exchange method.
  *
  * @param ke			key exchange method
  * @param value			public key to check
- * @return				TRUE if value looks valid
+ * @return				TRUE if value's length is valid
  */
-bool key_exchange_verify_pubkey(key_exchange_method_t ke, chunk_t value);
+bool key_exchange_check_pubkey_len(key_exchange_method_t ke, chunk_t value);
 
 /**
  * Return the first shared secret plus the concatenated additional shared

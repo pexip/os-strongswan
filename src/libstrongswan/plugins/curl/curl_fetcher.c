@@ -64,6 +64,11 @@ struct private_curl_fetcher_t {
 	 * Maximum number of redirects to follow
 	 */
 	long redir;
+
+	/**
+	 * Maximum size to fetch
+	 */
+	u_int max_size;
 };
 
 /**
@@ -72,6 +77,8 @@ struct private_curl_fetcher_t {
 typedef struct {
 	fetcher_callback_t cb;
 	void *user;
+	u_int max_size;
+	size_t total;
 } cb_data_t;
 
 /**
@@ -81,8 +88,17 @@ static size_t curl_cb(void *ptr, size_t size, size_t nmemb, cb_data_t *data)
 {
 	size_t realsize = size * nmemb;
 
+	if (data->max_size &&
+		(realsize > data->max_size || data->total > data->max_size - realsize))
+	{	/* this enforces the maximum size for versions < 8.4.0 where
+		 * CURLOPT_MAXFILESIZE_LARGE does not enforce in-progress transfers */
+		DBG1(DBG_LIB, "response exceeds maximum size of %u",
+			 data->max_size);
+		return 0;
+	}
 	if (data->cb(data->user, chunk_create(ptr, realsize)))
 	{
+		data->total += realsize;
 		return realsize;
 	}
 	return 0;
@@ -98,6 +114,7 @@ METHOD(fetcher_t, fetch, status_t,
 	cb_data_t data = {
 		.cb = this->cb,
 		.user = userdata,
+		.max_size = this->max_size,
 	};
 
 	if (this->cb == fetcher_default_callback)
@@ -115,14 +132,14 @@ METHOD(fetcher_t, fetch, status_t,
 		goto out;
 	}
 	curl_easy_setopt(this->curl, CURLOPT_ERRORBUFFER, error);
-	curl_easy_setopt(this->curl, CURLOPT_FAILONERROR, FALSE);
-	curl_easy_setopt(this->curl, CURLOPT_NOSIGNAL, TRUE);
+	curl_easy_setopt(this->curl, CURLOPT_FAILONERROR, (long)FALSE);
+	curl_easy_setopt(this->curl, CURLOPT_NOSIGNAL, (long)TRUE);
 	if (this->timeout)
 	{
 		curl_easy_setopt(this->curl, CURLOPT_TIMEOUT, this->timeout);
 	}
-	curl_easy_setopt(this->curl, CURLOPT_CONNECTTIMEOUT, CONNECT_TIMEOUT);
-	curl_easy_setopt(this->curl, CURLOPT_FOLLOWLOCATION, TRUE);
+	curl_easy_setopt(this->curl, CURLOPT_CONNECTTIMEOUT, (long)CONNECT_TIMEOUT);
+	curl_easy_setopt(this->curl, CURLOPT_FOLLOWLOCATION, (long)TRUE);
 	curl_easy_setopt(this->curl, CURLOPT_MAXREDIRS, this->redir);
 	curl_easy_setopt(this->curl, CURLOPT_WRITEFUNCTION, (void*)curl_cb);
 	curl_easy_setopt(this->curl, CURLOPT_WRITEDATA, &data);
@@ -130,6 +147,8 @@ METHOD(fetcher_t, fetch, status_t,
 	{
 		curl_easy_setopt(this->curl, CURLOPT_HTTPHEADER, this->headers);
 	}
+	curl_easy_setopt(this->curl, CURLOPT_MAXFILESIZE_LARGE,
+					 (curl_off_t)this->max_size);
 
 	/* if the URI contains a username[:password] prefix then mask it */
 	p1 = strstr(uri, "://");
@@ -205,12 +224,6 @@ METHOD(fetcher_t, set_option, bool,
 			this->headers = curl_slist_append(this->headers, header);
 			break;
 		}
-		case FETCH_HTTP_VERSION_1_0:
-		{
-			curl_easy_setopt(this->curl, CURLOPT_HTTP_VERSION,
-							 CURL_HTTP_VERSION_1_0);
-			break;
-		}
 		case FETCH_TIMEOUT:
 		{
 			this->timeout = va_arg(args, u_int);
@@ -233,6 +246,16 @@ METHOD(fetcher_t, set_option, bool,
 			snprintf(buf, sizeof(buf), "%H", va_arg(args, host_t*));
 			supported = curl_easy_setopt(this->curl, CURLOPT_INTERFACE,
 										 buf) == CURLE_OK;
+			break;
+		}
+		case FETCH_MAX_REDIRECTS:
+		{
+			this->redir = va_arg(args, u_int);
+			break;
+		}
+		case FETCH_MAX_SIZE:
+		{
+			this->max_size = va_arg(args, u_int);
 			break;
 		}
 		default:
@@ -269,7 +292,7 @@ curl_fetcher_t *curl_fetcher_create()
 		.curl = curl_easy_init(),
 		.cb = fetcher_default_callback,
 		.redir = lib->settings->get_int(lib->settings, "%s.plugins.curl.redir",
-										-1, lib->ns),
+										10, lib->ns),
 	);
 
 	if (!this->curl)

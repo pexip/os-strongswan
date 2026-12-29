@@ -37,6 +37,14 @@ ENUM(protocol_id_names, PROTO_NONE, PROTO_IPCOMP,
 	"IPCOMP",
 );
 
+ENUM(protocol_id_lower_names, PROTO_NONE, PROTO_IPCOMP,
+	"none",
+	"ike",
+	"ah",
+	"esp",
+	"ipcomp",
+);
+
 typedef struct private_proposal_t private_proposal_t;
 
 /**
@@ -1016,20 +1024,102 @@ proposal_t *proposal_create(protocol_id_t protocol, uint8_t number)
 }
 
 /**
+ * Add supported KE methods to proposal
+ */
+static void add_supported_ke_methods(private_proposal_t *this)
+{
+	enumerator_t *enumerator;
+	key_exchange_method_t ke;
+	const char *plugin_name;
+
+	/* Round 1 adds ECC with at least 128 bit security strength */
+	enumerator = lib->crypto->create_ke_enumerator(lib->crypto);
+	while (enumerator->enumerate(enumerator, &ke, &plugin_name))
+	{
+		switch (ke)
+		{
+			case ECP_256_BIT:
+			case ECP_384_BIT:
+			case ECP_521_BIT:
+			case ECP_256_BP:
+			case ECP_384_BP:
+			case ECP_512_BP:
+			case CURVE_25519:
+			case CURVE_448:
+				add_algorithm(this, KEY_EXCHANGE_METHOD, ke, 0);
+				break;
+			default:
+				break;
+		}
+	}
+	enumerator->destroy(enumerator);
+
+	/* Round 2 adds other algorithms with at least 128 bit security strength */
+	enumerator = lib->crypto->create_ke_enumerator(lib->crypto);
+	while (enumerator->enumerate(enumerator, &ke, &plugin_name))
+	{
+		switch (ke)
+		{
+			case MODP_3072_BIT:
+			case MODP_4096_BIT:
+			case MODP_6144_BIT:
+			case MODP_8192_BIT:
+				add_algorithm(this, KEY_EXCHANGE_METHOD, ke, 0);
+				break;
+			default:
+				break;
+		}
+	}
+	enumerator->destroy(enumerator);
+
+	/* Round 3 adds algorithms with less than 128 bit security strength */
+	enumerator = lib->crypto->create_ke_enumerator(lib->crypto);
+	while (enumerator->enumerate(enumerator, &ke, &plugin_name))
+	{
+		switch (ke)
+		{
+			case MODP_NULL:
+				/* only for testing purposes */
+				break;
+			case MODP_768_BIT:
+			case MODP_1024_BIT:
+			case MODP_1536_BIT:
+				/* weak */
+				break;
+			case MODP_1024_160:
+			case MODP_2048_224:
+			case MODP_2048_256:
+				/* RFC 5114 primes are of questionable source */
+				break;
+			case ECP_224_BIT:
+			case ECP_224_BP:
+			case ECP_192_BIT:
+				/* rarely used */
+				break;
+			case MODP_2048_BIT:
+				add_algorithm(this, KEY_EXCHANGE_METHOD, ke, 0);
+				break;
+			default:
+				break;
+		}
+	}
+	enumerator->destroy(enumerator);
+}
+
+/**
  * Add supported IKE algorithms to proposal
  */
-static bool proposal_add_supported_ike(private_proposal_t *this, bool aead)
+static bool add_supported_ike(private_proposal_t *this, bool aead)
 {
 	enumerator_t *enumerator;
 	encryption_algorithm_t encryption;
 	integrity_algorithm_t integrity;
 	pseudo_random_function_t prf;
-	key_exchange_method_t group;
 	const char *plugin_name;
 
 	if (aead)
 	{
-		/* Round 1 adds algorithms with at least 128 bit security strength */
+		/* Add algorithms with at least 128 bit security strength */
 		enumerator = lib->crypto->create_aead_enumerator(lib->crypto);
 		while (enumerator->enumerate(enumerator, &encryption, &plugin_name))
 		{
@@ -1052,29 +1142,6 @@ static bool proposal_add_supported_ike(private_proposal_t *this, bool aead)
 		}
 		enumerator->destroy(enumerator);
 
-		/* Round 2 adds algorithms with less than 128 bit security strength */
-		enumerator = lib->crypto->create_aead_enumerator(lib->crypto);
-		while (enumerator->enumerate(enumerator, &encryption, &plugin_name))
-		{
-			switch (encryption)
-			{
-				case ENCR_AES_GCM_ICV12:
-				case ENCR_AES_GCM_ICV8:
-				case ENCR_AES_CCM_ICV12:
-				case ENCR_AES_CCM_ICV8:
-				case ENCR_CAMELLIA_CCM_ICV12:
-				case ENCR_CAMELLIA_CCM_ICV8:
-					/* we assume that we support all AES/Camellia sizes */
-					add_algorithm(this, ENCRYPTION_ALGORITHM, encryption, 128);
-					add_algorithm(this, ENCRYPTION_ALGORITHM, encryption, 192);
-					add_algorithm(this, ENCRYPTION_ALGORITHM, encryption, 256);
-					break;
-				default:
-					break;
-			}
-		}
-		enumerator->destroy(enumerator);
-
 		if (!array_count(this->transforms))
 		{
 			return FALSE;
@@ -1082,7 +1149,7 @@ static bool proposal_add_supported_ike(private_proposal_t *this, bool aead)
 	}
 	else
 	{
-		/* Round 1 adds algorithms with at least 128 bit security strength */
+		/* Add algorithms with at least 128 bit security strength */
 		enumerator = lib->crypto->create_crypter_enumerator(lib->crypto);
 		while (enumerator->enumerate(enumerator, &encryption, &plugin_name))
 		{
@@ -1103,30 +1170,12 @@ static bool proposal_add_supported_ike(private_proposal_t *this, bool aead)
 		}
 		enumerator->destroy(enumerator);
 
-		/* Round 2 adds algorithms with less than 128 bit security strength */
-		enumerator = lib->crypto->create_crypter_enumerator(lib->crypto);
-		while (enumerator->enumerate(enumerator, &encryption, &plugin_name))
-		{
-			switch (encryption)
-			{
-				case ENCR_3DES:
-					add_algorithm(this, ENCRYPTION_ALGORITHM, encryption, 0);
-					break;
-				case ENCR_DES:
-					/* no, thanks */
-					break;
-				default:
-					break;
-			}
-		}
-		enumerator->destroy(enumerator);
-
 		if (!array_count(this->transforms))
 		{
 			return FALSE;
 		}
 
-		/* Round 1 adds algorithms with at least 128 bit security strength */
+		/* Add algorithms with at least 128 bit security strength */
 		enumerator = lib->crypto->create_signer_enumerator(lib->crypto);
 		while (enumerator->enumerate(enumerator, &integrity, &plugin_name))
 		{
@@ -1143,25 +1192,10 @@ static bool proposal_add_supported_ike(private_proposal_t *this, bool aead)
 		}
 		enumerator->destroy(enumerator);
 
-		/* Round 2 adds algorithms with less than 128 bit security strength */
-		enumerator = lib->crypto->create_signer_enumerator(lib->crypto);
-		while (enumerator->enumerate(enumerator, &integrity, &plugin_name))
+		if (!get_algorithm(this, INTEGRITY_ALGORITHM, NULL, NULL))
 		{
-			switch (integrity)
-			{
-				case AUTH_AES_XCBC_96:
-				case AUTH_AES_CMAC_96:
-				case AUTH_HMAC_SHA1_96:
-					add_algorithm(this, INTEGRITY_ALGORITHM, integrity, 0);
-					break;
-				case AUTH_HMAC_MD5_96:
-					/* no, thanks */
-					break;
-				default:
-					break;
-			}
+			return FALSE;
 		}
-		enumerator->destroy(enumerator);
 	}
 
 	/* Round 1 adds algorithms with at least 128 bit security strength */
@@ -1197,97 +1231,13 @@ static bool proposal_add_supported_ike(private_proposal_t *this, bool aead)
 	}
 	enumerator->destroy(enumerator);
 
-	/* Round 3 adds algorithms with less than 128 bit security strength */
-	enumerator = lib->crypto->create_prf_enumerator(lib->crypto);
-	while (enumerator->enumerate(enumerator, &prf, &plugin_name))
-	{
-		switch (prf)
-		{
-			case PRF_HMAC_SHA1:
-				add_algorithm(this, PSEUDO_RANDOM_FUNCTION, prf, 0);
-				break;
-			case PRF_HMAC_MD5:
-				/* no, thanks */
-				break;
-			default:
-				break;
-		}
-	}
-	enumerator->destroy(enumerator);
+	add_supported_ke_methods(this);
 
-	/* Round 1 adds ECC with at least 128 bit security strength */
-	enumerator = lib->crypto->create_ke_enumerator(lib->crypto);
-	while (enumerator->enumerate(enumerator, &group, &plugin_name))
+	if (!get_algorithm(this, PSEUDO_RANDOM_FUNCTION, NULL, NULL) ||
+		!get_algorithm(this, KEY_EXCHANGE_METHOD, NULL, NULL))
 	{
-		switch (group)
-		{
-			case ECP_256_BIT:
-			case ECP_384_BIT:
-			case ECP_521_BIT:
-			case ECP_256_BP:
-			case ECP_384_BP:
-			case ECP_512_BP:
-			case CURVE_25519:
-			case CURVE_448:
-				add_algorithm(this, KEY_EXCHANGE_METHOD, group, 0);
-				break;
-			default:
-				break;
-		}
+		return FALSE;
 	}
-	enumerator->destroy(enumerator);
-
-	/* Round 2 adds other algorithms with at least 128 bit security strength */
-	enumerator = lib->crypto->create_ke_enumerator(lib->crypto);
-	while (enumerator->enumerate(enumerator, &group, &plugin_name))
-	{
-		switch (group)
-		{
-			case MODP_3072_BIT:
-			case MODP_4096_BIT:
-			case MODP_6144_BIT:
-			case MODP_8192_BIT:
-				add_algorithm(this, KEY_EXCHANGE_METHOD, group, 0);
-				break;
-			default:
-				break;
-		}
-	}
-	enumerator->destroy(enumerator);
-
-	/* Round 3 adds algorithms with less than 128 bit security strength */
-	enumerator = lib->crypto->create_ke_enumerator(lib->crypto);
-	while (enumerator->enumerate(enumerator, &group, &plugin_name))
-	{
-		switch (group)
-		{
-			case MODP_NULL:
-				/* only for testing purposes */
-				break;
-			case MODP_768_BIT:
-			case MODP_1024_BIT:
-			case MODP_1536_BIT:
-				/* weak */
-				break;
-			case MODP_1024_160:
-			case MODP_2048_224:
-			case MODP_2048_256:
-				/* RFC 5114 primes are of questionable source */
-				break;
-			case ECP_224_BIT:
-			case ECP_224_BP:
-			case ECP_192_BIT:
-				/* rarely used */
-				break;
-			case MODP_2048_BIT:
-				add_algorithm(this, KEY_EXCHANGE_METHOD, group, 0);
-				break;
-			default:
-				break;
-		}
-	}
-	enumerator->destroy(enumerator);
-
 	return TRUE;
 }
 
@@ -1301,7 +1251,7 @@ proposal_t *proposal_create_default(protocol_id_t protocol)
 	switch (protocol)
 	{
 		case PROTO_IKE:
-			if (!proposal_add_supported_ike(this, FALSE))
+			if (!add_supported_ike(this, FALSE))
 			{
 				destroy(this);
 				return NULL;
@@ -1314,17 +1264,19 @@ proposal_t *proposal_create_default(protocol_id_t protocol)
 			add_algorithm(this, INTEGRITY_ALGORITHM,  AUTH_HMAC_SHA2_256_128,  0);
 			add_algorithm(this, INTEGRITY_ALGORITHM,  AUTH_HMAC_SHA2_384_192,  0);
 			add_algorithm(this, INTEGRITY_ALGORITHM,  AUTH_HMAC_SHA2_512_256,  0);
-			add_algorithm(this, INTEGRITY_ALGORITHM,  AUTH_HMAC_SHA1_96,       0);
-			add_algorithm(this, INTEGRITY_ALGORITHM,  AUTH_AES_XCBC_96,        0);
 			add_algorithm(this, EXTENDED_SEQUENCE_NUMBERS, NO_EXT_SEQ_NUMBERS, 0);
+			/* add all supported KE methods, but make them optional */
+			add_supported_ke_methods(this);
+			add_algorithm(this, KEY_EXCHANGE_METHOD, KE_NONE, 0);
 			break;
 		case PROTO_AH:
 			add_algorithm(this, INTEGRITY_ALGORITHM,  AUTH_HMAC_SHA2_256_128,  0);
 			add_algorithm(this, INTEGRITY_ALGORITHM,  AUTH_HMAC_SHA2_384_192,  0);
 			add_algorithm(this, INTEGRITY_ALGORITHM,  AUTH_HMAC_SHA2_512_256,  0);
-			add_algorithm(this, INTEGRITY_ALGORITHM,  AUTH_HMAC_SHA1_96,       0);
-			add_algorithm(this, INTEGRITY_ALGORITHM,  AUTH_AES_XCBC_96,        0);
 			add_algorithm(this, EXTENDED_SEQUENCE_NUMBERS, NO_EXT_SEQ_NUMBERS, 0);
+			/* add all supported KE methods, but make them optional */
+			add_supported_ke_methods(this);
+			add_algorithm(this, KEY_EXCHANGE_METHOD, KE_NONE, 0);
 			break;
 		default:
 			break;
@@ -1343,7 +1295,7 @@ proposal_t *proposal_create_default_aead(protocol_id_t protocol)
 	{
 		case PROTO_IKE:
 			this = (private_proposal_t*)proposal_create(protocol, 0);
-			if (!proposal_add_supported_ike(this, TRUE))
+			if (!add_supported_ike(this, TRUE))
 			{
 				destroy(this);
 				return NULL;
@@ -1357,6 +1309,9 @@ proposal_t *proposal_create_default_aead(protocol_id_t protocol)
 			add_algorithm(this, ENCRYPTION_ALGORITHM, ENCR_AES_GCM_ICV16, 192);
 			add_algorithm(this, ENCRYPTION_ALGORITHM, ENCR_AES_GCM_ICV16, 256);
 			add_algorithm(this, EXTENDED_SEQUENCE_NUMBERS, NO_EXT_SEQ_NUMBERS, 0);
+			/* add all supported KE methods, but make them optional */
+			add_supported_ke_methods(this);
+			add_algorithm(this, KEY_EXCHANGE_METHOD, KE_NONE, 0);
 			return &this->public;
 		case PROTO_AH:
 		default:
@@ -1367,7 +1322,8 @@ proposal_t *proposal_create_default_aead(protocol_id_t protocol)
 /*
  * Described in header
  */
-proposal_t *proposal_create_from_string(protocol_id_t protocol, const char *algs)
+proposal_t *proposal_create_from_string_unchecked(protocol_id_t protocol,
+												  const char *algs)
 {
 	private_proposal_t *this;
 	enumerator_t *enumerator;
@@ -1389,13 +1345,28 @@ proposal_t *proposal_create_from_string(protocol_id_t protocol, const char *algs
 	}
 	enumerator->destroy(enumerator);
 
-	if (failed || !check_proposal(this))
+	if (failed)
 	{
 		destroy(this);
 		return NULL;
 	}
-
 	return &this->public;
+}
+
+/*
+ * Described in header
+ */
+proposal_t *proposal_create_from_string(protocol_id_t protocol, const char *algs)
+{
+	proposal_t *this;
+
+	this = proposal_create_from_string_unchecked(protocol, algs);
+	if (!this || !check_proposal((private_proposal_t*)this))
+	{
+		DESTROY_IF(this);
+		return NULL;
+	}
+	return this;
 }
 
 /*

@@ -1,8 +1,12 @@
 #!/usr/bin/make
 
 PKG = tkm
-SRC = https://git.codelabs.ch/git/$(PKG).git
+SRC = https://git.codelabs.ch/$(PKG).git
+ifeq (,$(filter $(BASEIMG),bullseye bookworm))
+REV = f188a901f43890c58beb030c50cc953c3b47c3a7
+else
 REV = v0.3
+endif
 
 export ADA_PROJECT_PATH=/usr/local/ada/lib/gnat
 

@@ -171,28 +171,21 @@ static eap_payload_t* server_initiate_eap(private_eap_authenticator_t *this,
 		id = auth->get(auth, AUTH_RULE_EAP_IDENTITY);
 		if (id)
 		{
-			if (id->get_type(id) == ID_ANY)
+			this->method = load_method(this, EAP_IDENTITY, 0, EAP_SERVER);
+			if (this->method)
 			{
-				this->method = load_method(this, EAP_IDENTITY, 0, EAP_SERVER);
-				if (this->method)
+				if (this->method->initiate(this->method, &out) == NEED_MORE)
 				{
-					if (this->method->initiate(this->method, &out) == NEED_MORE)
-					{
-						DBG1(DBG_IKE, "initiating %N method (id 0x%02X)",
-							 eap_type_names, EAP_IDENTITY,
-							 this->method->get_identifier(this->method));
-						return out;
-					}
-					this->method->destroy(this->method);
+					DBG1(DBG_IKE, "initiating %N method (id 0x%02X)",
+						 eap_type_names, EAP_IDENTITY,
+						 this->method->get_identifier(this->method));
+					return out;
 				}
-				DBG1(DBG_IKE, "EAP-Identity request configured, "
-					 "but not supported");
+				this->method->destroy(this->method);
 			}
-			else
-			{
-				DBG1(DBG_IKE, "using configured EAP-Identity %Y", id);
-				this->eap_identity = id->clone(id);
-			}
+			DBG1(DBG_IKE, "EAP-Identity request configured, "
+				 "but not supported");
+			return eap_payload_create_code(EAP_FAILURE, 0);
 		}
 	}
 	/* invoke real EAP method */
@@ -234,20 +227,28 @@ static eap_payload_t* server_initiate_eap(private_eap_authenticator_t *this,
 }
 
 /**
- * Replace the existing EAP-Identity in other auth config
+ * Replaces the existing EAP-Identity in other auth config and checks if it
+ * matches the configured identity.
  */
-static void replace_eap_identity(private_eap_authenticator_t *this)
+static bool apply_eap_identity(private_eap_authenticator_t *this,
+							   identification_t *eap_identity)
 {
-	identification_t *eap_identity;
+	identification_t *configured;
 	auth_cfg_t *cfg;
+	bool match;
 
-	eap_identity = this->eap_identity->clone(this->eap_identity);
+	this->eap_identity = eap_identity;
+
 	cfg = this->ike_sa->get_auth_cfg(this->ike_sa, FALSE);
-	cfg->add(cfg, AUTH_RULE_EAP_IDENTITY, eap_identity);
+	configured = cfg->get(cfg, AUTH_RULE_EAP_IDENTITY);
+	match = eap_identity->matches(eap_identity, configured) != ID_MATCH_NONE;
+	cfg->add(cfg, AUTH_RULE_EAP_IDENTITY, eap_identity->clone(eap_identity));
+	return match;
 }
 
 /**
- * Handle EAP exchange as server
+ * Handle EAP exchange as server. Returns an EAP payload, or NULL if the EAP
+ * Identity doesn't match.
  */
 static eap_payload_t* server_process_eap(private_eap_authenticator_t *this,
 										 eap_payload_t *in)
@@ -298,16 +299,31 @@ static eap_payload_t* server_process_eap(private_eap_authenticator_t *this,
 		case SUCCESS:
 			if (!vendor && type == EAP_IDENTITY)
 			{
+				identification_t *id;
 				chunk_t data;
 
 				if (this->method->get_msk(this->method, &data) == SUCCESS)
 				{
-					this->eap_identity = identification_create_from_data(data);
-					DBG1(DBG_IKE, "received EAP identity '%Y'",
-						 this->eap_identity);
-					replace_eap_identity(this);
+					id = identification_create_from_data(data);
+					DBG1(DBG_IKE, "received EAP identity '%Y'", id);
 				}
-				/* restart EAP exchange, but with real method */
+				else
+				{
+					id = this->ike_sa->get_other_id(this->ike_sa);
+					id = id->clone(id);
+					DBG1(DBG_IKE, "client did not send an EAP identity, assume "
+						 "IKE identity '%Y'", id);
+				}
+				/* apply the received or assumed EAP identity and match it
+				 * against config. return NULL if it doesn't match to possibly
+				 * switch to a different config */
+				if (!apply_eap_identity(this, id))
+				{
+					this->method->destroy(this->method);
+					this->method = NULL;
+					return NULL;
+				}
+				/* ID matched, restart EAP exchange, but with real method */
 				this->method->destroy(this->method);
 				return server_initiate_eap(this, FALSE);
 			}
@@ -441,6 +457,26 @@ static eap_payload_t* client_process_eap(private_eap_authenticator_t *this,
 			DBG1(DBG_IKE, "EAP method not supported, sending EAP_NAK");
 			return eap_payload_create_nak(in->get_identifier(in), 0, 0,
 										  in->is_expanded(in));
+		}
+		if (this->require_mutual && !this->method->is_mutual(this->method))
+		{	/* we require mutual authentication due to EAP-only */
+			if (vendor)
+			{
+				DBG1(DBG_IKE, "EAP-only authentication requires a mutual and "
+					 "MSK deriving EAP method, but %d-%N is not", type,
+					 pen_names, vendor);
+			}
+			else
+			{
+				DBG1(DBG_IKE, "EAP-only authentication requires a mutual and "
+					 "MSK deriving EAP method, but %N is not", eap_type_names,
+					 type);
+			}
+			this->method->destroy(this->method);
+			this->method = NULL;
+			/* no point in requesting a different method if the server requested
+			 * a non-mutual method for EAP-only, as mandated by RFC 5998 */
+			return NULL;
 		}
 	}
 
@@ -608,6 +644,12 @@ METHOD(authenticator_t, process_server, status_t,
 			return FAILED;
 		}
 		this->eap_payload = server_process_eap(this, eap_payload);
+		if (!this->eap_payload)
+		{
+			/* try to switch to a different config in case the EAP identity
+			 * doesn't match */
+			return INVALID_ARG;
+		}
 	}
 	return NEED_MORE;
 }
@@ -645,16 +687,6 @@ METHOD(authenticator_t, process_client, status_t,
 	{
 		if (!verify_auth(this, message, this->sent_nonce, this->received_init))
 		{
-			return FAILED;
-		}
-		if (this->require_mutual && !this->method->is_mutual(this->method))
-		{	/* we require mutual authentication due to EAP-only */
-#if DEBUG_LEVEL >= 1
-			pen_t vendor;
-			DBG1(DBG_IKE, "EAP-only authentication requires a mutual and "
-				 "MSK deriving EAP method, but %N is not",
-				 eap_type_names, this->method->get_type(this->method, &vendor));
-#endif
 			return FAILED;
 		}
 		return SUCCESS;
@@ -763,7 +795,7 @@ METHOD(authenticator_t, is_mutual, bool,
 			return this->method->is_mutual(this->method);
 		}
 	}
-	/* we don't know yet, but insist on it after EAP is complete */
+	/* we don't know yet, but insist on it once the method is instantiated */
 	this->require_mutual = TRUE;
 	return TRUE;
 }

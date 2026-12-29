@@ -18,8 +18,9 @@
 
 #include <errno.h>
 
-static int manage_policy(vici_conn_t *conn, char *label)
+static int manage_policy(char *label)
 {
+	vici_conn_t *conn;
 	vici_req_t *req;
 	vici_res_t *res;
 	command_format_options_t format = COMMAND_FORMAT_NONE;
@@ -50,6 +51,11 @@ static int manage_policy(vici_conn_t *conn, char *label)
 				return command_usage("invalid --%s option", label);
 		}
 		break;
+	}
+
+	if (!command_connect_vici(&conn))
+	{
+		return errno;
 	}
 	req = vici_begin(label);
 	if (child)
@@ -89,14 +95,14 @@ static int manage_policy(vici_conn_t *conn, char *label)
 	return ret;
 }
 
-static int uninstall(vici_conn_t *conn)
+static int uninstall()
 {
-	return manage_policy(conn, "uninstall");
+	return manage_policy("uninstall");
 }
 
-static int install(vici_conn_t *conn)
+static int install()
 {
-	return manage_policy(conn, "install");
+	return manage_policy("install");
 }
 
 /**
@@ -105,7 +111,7 @@ static int install(vici_conn_t *conn)
 static void __attribute__ ((constructor))reg_uninstall()
 {
 	command_register((command_t) {
-		uninstall, 'u', "uninstall", "uninstall a trap or shunt policy",
+		uninstall, 'U', "uninstall", "uninstall a trap or shunt policy",
 		{"--child <name> [--ike <name>] [--raw|--pretty]"},
 		{
 			{"help",		'h', 0, "show usage information"},

@@ -513,7 +513,7 @@ METHOD(encrypted_payload_t, encrypt, status_t,
 		return INVALID_STATE;
 	}
 
-	free(this->encrypted.ptr);
+	chunk_free(&this->encrypted);
 	generator = generator_create();
 	plain = generate(this, generator);
 	assoc = append_header(this, assoc);
@@ -575,22 +575,22 @@ METHOD(encrypted_payload_t, encrypt_v1, status_t,
 static status_t parse(private_encrypted_payload_t *this, chunk_t plain)
 {
 	parser_t *parser;
-	payload_type_t type;
+	payload_type_t type = this->next_payload;
+
+	if (type != PL_NONE &&
+		(plain.len < 4 || untoh16(plain.ptr + 2) > plain.len))
+	{
+		DBG1(DBG_ENC, "invalid %N payload length, decryption failed?",
+			 payload_type_names, type);
+		return PARSE_ERROR;
+	}
 
 	parser = parser_create(plain);
 	parser->set_major_version(parser, this->type == PLV1_ENCRYPTED ? 1 : 2);
-	type = this->next_payload;
 	while (type != PL_NONE)
 	{
 		payload_t *payload;
 
-		if (plain.len < 4 || untoh16(plain.ptr + 2) > plain.len)
-		{
-			DBG1(DBG_ENC, "invalid %N payload length, decryption failed?",
-				 payload_type_names, type);
-			parser->destroy(parser);
-			return PARSE_ERROR;
-		}
 		if (parser->parse_payload(parser, type, &payload) != SUCCESS)
 		{
 			parser->destroy(parser);
@@ -637,7 +637,7 @@ static status_t decrypt_content(char *label, aead_t *aead, chunk_t encrypted,
 	crypt.ptr = iv.ptr + iv.len;
 	crypt.len = encrypted.len - iv.len;
 
-	if (iv.len + icv.len > encrypted.len ||
+	if (iv.len + icv.len >= encrypted.len ||
 		(crypt.len - icv.len) % bs)
 	{
 		DBG1(DBG_ENC, "decrypting %s payload failed, invalid length", label);
@@ -961,7 +961,7 @@ METHOD(encrypted_payload_t, frag_encrypt, status_t,
 			 "transform missing");
 		return INVALID_STATE;
 	}
-	free(this->encrypted.ptr);
+	chunk_free(&this->encrypted);
 	assoc = append_header_frag(this, assoc);
 	/* IKEv2 message IDs are not unique if fragmentation is used, hence include
 	 * the fragment number to make it unique */
@@ -983,7 +983,7 @@ METHOD(encrypted_payload_t, frag_decrypt, status_t,
 			 "transform missing");
 		return INVALID_STATE;
 	}
-	free(this->plain.ptr);
+	chunk_free(&this->plain);
 	assoc = append_header_frag(this, assoc);
 	status = decrypt_content("encrypted fragment payload", this->aead,
 							 this->encrypted, assoc, &this->plain);
@@ -1023,7 +1023,7 @@ encrypted_fragment_payload_t *encrypted_fragment_payload_create()
 				.get_length = _frag_get_length,
 				.add_payload = _frag_add_payload,
 				.remove_payload = (void*)return_null,
-				.generate_payloads = nop,
+				.generate_payloads = (void*)nop,
 				.set_transform = _frag_set_transform,
 				.get_transform = _frag_get_transform,
 				.encrypt = _frag_encrypt,

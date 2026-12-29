@@ -76,11 +76,15 @@ struct private_key_exchange_t {
 	 */
 	chunk_t shared_secret;
 
+#ifdef TESTABLE_KE
 	/**
 	 * DRBG for testing.
 	 */
 	drbg_t *drbg;
+#endif
 };
+
+#ifdef TESTABLE_KE
 
 CALLBACK(get_random, int,
 	drbg_t *drbg, uint8_t *out, size_t out_len)
@@ -92,28 +96,22 @@ CALLBACK(get_random, int,
 	return 0;
 }
 
+#endif /* TESTABLE_KE */
+
 /**
  * Initializes the given RNG, either based on a DRBG during testing or using
  * the plugin's configured RNG.
  */
 static bool get_rng(private_key_exchange_t *this, botan_rng_t *rng)
 {
+#ifdef TESTABLE_KE
 	if (this->drbg)
 	{
 		return !botan_rng_init_custom(rng, "kem-drbg", this->drbg,
 									  get_random, NULL, NULL);
 	}
+#endif
 	return botan_get_rng(rng, RNG_STRONG);
-}
-
-/**
- * Convert the given "view" to a chunk.
- */
-CALLBACK(botan_view_to_chunk, int,
-	chunk_t *chunk, const uint8_t *data, size_t len)
-{
-	*chunk = chunk_clone(chunk_create((u_char*)data, len));
-	return 0;
 }
 
 /**
@@ -121,6 +119,7 @@ CALLBACK(botan_view_to_chunk, int,
  */
 static bool generate_keypair(private_key_exchange_t *this)
 {
+#ifdef TESTABLE_KE
 	if (this->drbg)
 	{
 		uint8_t random[ML_KEM_SEED_LEN];
@@ -135,6 +134,7 @@ static bool generate_keypair(private_key_exchange_t *this)
 		}
 	}
 	else
+#endif /* TESTABLE_KE */
 	{
 		botan_rng_t rng = NULL;
 
@@ -281,8 +281,12 @@ METHOD(key_exchange_t, set_public_key, bool,
 METHOD(key_exchange_t, get_shared_secret, bool,
 	private_key_exchange_t *this, chunk_t *secret)
 {
-	*secret = chunk_clone(this->shared_secret);
-	return TRUE;
+	if (this->shared_secret.ptr != NULL)
+	{
+		*secret = chunk_clone(this->shared_secret);
+		return TRUE;
+	}
+	return FALSE;
 }
 
 METHOD(key_exchange_t, get_method, key_exchange_method_t,
@@ -290,6 +294,8 @@ METHOD(key_exchange_t, get_method, key_exchange_method_t,
 {
 	return this->method;
 }
+
+#ifdef TESTABLE_KE
 
 METHOD(key_exchange_t, set_seed, bool,
 	private_key_exchange_t *this, chunk_t value, drbg_t *drbg)
@@ -303,13 +309,17 @@ METHOD(key_exchange_t, set_seed, bool,
 	return TRUE;
 }
 
+#endif /* TESTABLE_KE */
+
 METHOD(key_exchange_t, destroy, void,
 	private_key_exchange_t *this)
 {
 	chunk_clear(&this->shared_secret);
 	chunk_free(&this->ciphertext);
 	botan_privkey_destroy(this->kem);
+#ifdef TESTABLE_KE
 	DESTROY_IF(this->drbg);
+#endif
 	free(this->name);
 	free(this);
 }
@@ -343,12 +353,16 @@ key_exchange_t *botan_kem_create(key_exchange_method_t method)
 			.get_public_key = _get_public_key,
 			.set_public_key = _set_public_key,
 			.get_shared_secret = _get_shared_secret,
-			.set_seed = _set_seed,
 			.destroy = _destroy,
 		},
 		.method = method,
 		.name = strdup(name),
 	);
+
+#ifdef TESTABLE_KE
+	this->public.set_seed = _set_seed;
+#endif
+
 	return &this->public;
 }
 

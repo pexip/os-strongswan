@@ -402,7 +402,7 @@ static bool mode_config_expected(private_task_manager_t *this)
 	peer_cfg = this->ike_sa->get_peer_cfg(this->ike_sa);
 	if (peer_cfg)
 	{
-		if (peer_cfg->use_pull_mode(peer_cfg))
+		if (!peer_cfg->has_option(peer_cfg, OPT_IKEV1_PUSH_MODE))
 		{
 			enumerator = peer_cfg->create_pool_enumerator(peer_cfg);
 			if (!enumerator->enumerate(enumerator, &pool))
@@ -860,6 +860,12 @@ static bool process_dpd(private_task_manager_t *this, message_t *message)
 	uint32_t seq;
 	chunk_t data;
 
+	/* only process DPDs once the SA is established */
+	if (this->ike_sa->get_state(this->ike_sa) != IKE_ESTABLISHED)
+	{
+		return FALSE;
+	}
+
 	type = DPD_R_U_THERE;
 	notify = message->get_notify(message, type);
 	if (!notify)
@@ -1009,7 +1015,7 @@ static status_t process_request(private_task_manager_t *this,
 					break;
 				}
 				task = (task_t *)quick_mode_create(this->ike_sa, NULL,
-												   NULL, NULL);
+												   NULL, NULL, 0);
 				this->passive_tasks->insert_last(this->passive_tasks, task);
 				break;
 			case INFORMATIONAL_V1:
@@ -1228,13 +1234,25 @@ static status_t handle_fragment(private_task_manager_t *this, message_t *msg)
 		}
 	}
 	status = this->defrag->add_fragment(this->defrag, msg);
-	if (status == SUCCESS)
+	switch (status)
 	{
-		lib->processor->queue_job(lib->processor,
+		case SUCCESS:
+			lib->processor->queue_job(lib->processor,
 							(job_t*)process_message_job_create(this->defrag));
-		this->defrag = NULL;
-		/* do not process the last fragment */
-		status = NEED_MORE;
+			this->defrag = NULL;
+			/* do not process the last fragment */
+			status = NEED_MORE;
+			break;
+		case NEED_MORE:
+		case INVALID_ARG:
+			/* keep working on collecting valid fragments */
+			break;
+		default:
+			/* avoid preventing new fragments from getting processed after
+			 * failed reassembly if the message was oversized/invalid */
+			this->defrag->destroy(this->defrag);
+			this->defrag = NULL;
+			break;
 	}
 	return status;
 }
@@ -1452,15 +1470,12 @@ METHOD(task_manager_t, process_message, status_t,
 		msg->set_request(msg, TRUE);
 		charon->bus->message(charon->bus, msg, TRUE, FALSE);
 		status = parse_message(this, msg);
-		if (status == NEED_MORE)
-		{
-			return SUCCESS;
-		}
-		if (status != SUCCESS)
+		if (status == DESTROY_ME)
 		{
 			return status;
 		}
-		/* if this IKE_SA is virgin, we check for a config */
+		/* if this IKE_SA is virgin, we check for a config. make sure to do this
+		 * also for incomplete fragmented messages, so a timeout is scheduled */
 		if (this->ike_sa->get_ike_cfg(this->ike_sa) == NULL)
 		{
 			ike_sa_id_t *ike_sa_id;
@@ -1486,6 +1501,24 @@ METHOD(task_manager_t, process_message, status_t,
 					lib->settings->get_int(lib->settings,
 							"%s.half_open_timeout", HALF_OPEN_IKE_SA_TIMEOUT,
 							lib->ns));
+			/* for incomplete or invalid initial fragments, we update the hosts
+			 * and state so the half-open entry stays and the job queued above
+			 * will delete it */
+			if (status != SUCCESS &&
+				this->ike_sa->get_state(this->ike_sa) == IKE_CREATED)
+			{
+				this->ike_sa->update_hosts(this->ike_sa, me, other,
+										   UPDATE_HOSTS_FORCE_ADDRS);
+				this->ike_sa->set_state(this->ike_sa, IKE_CONNECTING);
+			}
+		}
+		if (status == NEED_MORE)
+		{
+			return SUCCESS;
+		}
+		if (status != SUCCESS)
+		{
+			return status;
 		}
 		this->ike_sa->update_hosts(this->ike_sa, me, other, UPDATE_HOSTS_FORCE_ADDRS);
 		charon->bus->message(charon->bus, msg, TRUE, TRUE);
@@ -1563,7 +1596,7 @@ METHOD(task_manager_t, queue_ike, void,
 		queue_task(this, (task_t*)isakmp_cert_pre_create(this->ike_sa, TRUE));
 	}
 	peer_cfg = this->ike_sa->get_peer_cfg(this->ike_sa);
-	if (peer_cfg->use_aggressive(peer_cfg))
+	if (peer_cfg->has_option(peer_cfg, OPT_IKEV1_AGGRESSIVE))
 	{
 		if (!has_queued(this, TASK_AGGRESSIVE_MODE))
 		{
@@ -1691,18 +1724,31 @@ METHOD(task_manager_t, queue_mobike, void,
 }
 
 METHOD(task_manager_t, queue_child, void,
-	private_task_manager_t *this, child_cfg_t *cfg, child_init_args_t *args)
+	private_task_manager_t *this, child_cfg_t *cfg, child_init_args_t *args,
+	child_sa_t *child_sa)
 {
 	quick_mode_t *task;
+	uint32_t reqid;
 
-	if (args)
+	if (child_sa)
 	{
-		task = quick_mode_create(this->ike_sa, cfg, args->src, args->dst);
+		task = quick_mode_create(this->ike_sa, cfg, NULL, NULL, 0);
+		reqid = child_sa->get_reqid_ref(child_sa);
+		if (reqid)
+		{
+			task->use_reqid(task, reqid);
+			charon->kernel->release_reqid(charon->kernel, reqid);
+		}
+	}
+	else if (args)
+	{
+		task = quick_mode_create(this->ike_sa, cfg, args->src, args->dst,
+								 args->seq);
 		task->use_reqid(task, args->reqid);
 	}
 	else
 	{
-		task = quick_mode_create(this->ike_sa, cfg, NULL, NULL);
+		task = quick_mode_create(this->ike_sa, cfg, NULL, NULL, 0);
 	}
 	queue_task(this, &task->task);
 }
@@ -1748,7 +1794,7 @@ bool ikev1_child_sa_is_redundant(ike_sa_t *ike_sa, child_sa_t *child_sa,
 			have_equal_ts(current, child_sa, FALSE) &&
 			(!cmp || cmp(child_sa, current)))
 		{
-			DBG1(DBG_IKE, "detected redundant CHILD_SA %s{%d}",
+			DBG1(DBG_IKE, "detected redundant CHILD_SA %s{%u}",
 				 child_sa->get_name(child_sa),
 				 child_sa->get_unique_id(child_sa));
 			redundant = TRUE;
@@ -1816,7 +1862,7 @@ METHOD(task_manager_t, queue_child_rekey, void,
 			child_sa->set_state(child_sa, CHILD_REKEYING);
 			cfg = child_sa->get_config(child_sa);
 			task = quick_mode_create(this->ike_sa, cfg->get_ref(cfg),
-				get_first_ts(child_sa, TRUE), get_first_ts(child_sa, FALSE));
+				get_first_ts(child_sa, TRUE), get_first_ts(child_sa, FALSE), 0);
 			reqid = child_sa->get_reqid_ref(child_sa);
 			if (reqid)
 			{

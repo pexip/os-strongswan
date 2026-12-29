@@ -20,6 +20,7 @@
 #include <utils/debug.h>
 
 #include <openssl/bn.h>
+#include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/x509.h>
 
@@ -28,11 +29,25 @@
 #include <openssl/dh.h>
 #endif
 
+#include "openssl_ec_private_key.h"
+#include "openssl_ec_public_key.h"
+#include "openssl_ed_private_key.h"
+#include "openssl_ed_public_key.h"
+#include "openssl_rsa_private_key.h"
+#include "openssl_rsa_public_key.h"
+#include "openssl_ml_dsa_private_key.h"
+#include "openssl_ml_dsa_public_key.h"
+
 /* these were added with 1.1.0 when ASN1_OBJECT was made opaque */
 #if OPENSSL_VERSION_NUMBER < 0x10100000L
 #define OBJ_get0_data(o) ((o)->data)
 #define OBJ_length(o) ((o)->length)
 #define ASN1_STRING_get0_data(a) ASN1_STRING_data((ASN1_STRING*)a)
+#endif
+
+/* this was added with 4.1.0 and deprecated immediately */
+#if OPENSSL_VERSION_NUMBER < 0x40100000L
+#define ASN1_STRING_get_length(s) ASN1_STRING_length(s)
 #endif
 
 #if defined(OPENSSL_IS_BORINGSSL) || defined(OPENSSL_IS_AWSLC)
@@ -101,7 +116,6 @@ bool openssl_fingerprint(EVP_PKEY *key, cred_encoding_type_t type, chunk_t *fp)
 {
 	hasher_t *hasher;
 	chunk_t enc;
-	u_char *p;
 
 	if (lib->encoding->get_cache(lib->encoding, type, key, fp))
 	{
@@ -110,17 +124,32 @@ bool openssl_fingerprint(EVP_PKEY *key, cred_encoding_type_t type, chunk_t *fp)
 	switch (type)
 	{
 		case KEYID_PUBKEY_SHA1:
-			enc = chunk_alloc(i2d_PublicKey(key, NULL));
-			p = enc.ptr;
-			i2d_PublicKey(key, &p);
+#if OPENSSL_VERSION_NUMBER >= 0x1010100fL
+			/* prefer this as AWS-LC returns a SPKI for keys that don't have a
+			 * legacy encoding (e.g. EdDSA) and it's required for ML-DSA */
+			if (EVP_PKEY_get_raw_public_key(key, NULL, &enc.len))
+			{
+				enc = chunk_alloc(enc.len);
+				if (!EVP_PKEY_get_raw_public_key(key, enc.ptr, &enc.len))
+				{
+					chunk_free(&enc);
+					return FALSE;
+				}
+				break;
+			}
+			ERR_clear_error();
+#endif
+			enc = openssl_i2chunk(PublicKey, key);
 			break;
 		case KEYID_PUBKEY_INFO_SHA1:
-			enc = chunk_alloc(i2d_PUBKEY(key, NULL));
-			p = enc.ptr;
-			i2d_PUBKEY(key, &p);
+			enc = openssl_i2chunk(PUBKEY, key);
 			break;
 		default:
 			return FALSE;
+	}
+	if (!enc.ptr)
+	{
+		return FALSE;
 	}
 	hasher = lib->crypto->create_hasher(lib->crypto, HASH_SHA1);
 	if (!hasher || !hasher->allocate_hash(hasher, enc, fp))
@@ -134,6 +163,118 @@ bool openssl_fingerprint(EVP_PKEY *key, cred_encoding_type_t type, chunk_t *fp)
 	hasher->destroy(hasher);
 	lib->encoding->cache(lib->encoding, type, key, fp);
 	return TRUE;
+}
+
+/*
+ * Described in header
+ */
+private_key_t *openssl_wrap_private_key(EVP_PKEY *key, bool engine)
+{
+	if (key)
+	{
+		switch (EVP_PKEY_base_id(key))
+		{
+#ifndef OPENSSL_NO_RSA
+			case EVP_PKEY_RSA:
+				return openssl_rsa_private_key_create(key, engine);
+#endif
+#ifndef OPENSSL_NO_ECDSA
+			case EVP_PKEY_EC:
+				return openssl_ec_private_key_create(key, engine);
+#endif
+#if OPENSSL_VERSION_NUMBER >= 0x1010100fL && !defined(OPENSSL_NO_EC)
+			case EVP_PKEY_ED25519:
+#ifndef OPENSSL_IS_AWSLC
+			case EVP_PKEY_ED448:
+#endif
+				return openssl_ed_private_key_create(key, engine);
+#endif /* OPENSSL_VERSION_NUMBER && !OPENSSL_NO_EC && !OPENSSL_IS_AWSLC */
+#if defined(OPENSSL_IS_AWSLC) && AWSLC_API_VERSION >= 36
+			case EVP_PKEY_PQDSA:
+				switch (EVP_PKEY_pqdsa_get_type(key))
+				{
+					case NID_MLDSA44:
+					case NID_MLDSA65:
+					case NID_MLDSA87:
+						return openssl_ml_dsa_private_key_create(key, FALSE);
+					default:
+						EVP_PKEY_free(key);
+						break;
+				}
+				break;
+#endif /* OPENSSL_IS_AWSLC */
+			default:
+#if (OPENSSL_VERSION_NUMBER >= 0x30500000L && !defined(OPENSSL_NO_ML_DSA))
+				/* OpenSSL does not provide an ID for ML-DSA keys, which is
+				 * apparently a legacy feature */
+				if (EVP_PKEY_is_a(key, "ML-DSA-44") ||
+					EVP_PKEY_is_a(key, "ML-DSA-65") ||
+					EVP_PKEY_is_a(key, "ML-DSA-87"))
+				{
+					return openssl_ml_dsa_private_key_create(key, FALSE);
+				}
+#endif
+				EVP_PKEY_free(key);
+				break;
+		}
+	}
+	return NULL;
+}
+
+/*
+ * Described in header
+ */
+public_key_t *openssl_wrap_public_key(EVP_PKEY *key)
+{
+	if (key)
+	{
+		switch (EVP_PKEY_base_id(key))
+		{
+#ifndef OPENSSL_NO_RSA
+			case EVP_PKEY_RSA:
+				return openssl_rsa_public_key_create(key);
+#endif
+#ifndef OPENSSL_NO_ECDSA
+			case EVP_PKEY_EC:
+				return openssl_ec_public_key_create(key);
+#endif
+#if OPENSSL_VERSION_NUMBER >= 0x1010100fL && !defined(OPENSSL_NO_EC)
+			case EVP_PKEY_ED25519:
+#ifndef OPENSSL_IS_AWSLC
+			case EVP_PKEY_ED448:
+#endif
+				return openssl_ed_public_key_create(key);
+#endif /* OPENSSL_VERSION_NUMBER && !OPENSSL_NO_EC && !OPENSSL_IS_AWSLC */
+#if defined(OPENSSL_IS_AWSLC) && AWSLC_API_VERSION >= 36
+			case EVP_PKEY_PQDSA:
+				switch (EVP_PKEY_pqdsa_get_type(key))
+				{
+					case NID_MLDSA44:
+					case NID_MLDSA65:
+					case NID_MLDSA87:
+						return openssl_ml_dsa_public_key_create(key);
+					default:
+						EVP_PKEY_free(key);
+						break;
+				}
+				break;
+#endif /* OPENSSL_IS_AWSLC */
+			default:
+#if (OPENSSL_VERSION_NUMBER >= 0x30500000L && !defined(OPENSSL_NO_ML_DSA))
+				/* OpenSSL does not provide an ID for ML-DSA keys, which is
+				 * apparently a legacy feature */
+				if (EVP_PKEY_is_a(key, "ML-DSA-44") ||
+					EVP_PKEY_is_a(key, "ML-DSA-65") ||
+					EVP_PKEY_is_a(key, "ML-DSA-87"))
+				{
+					return openssl_ml_dsa_public_key_create(key);
+				}
+#endif
+				EVP_PKEY_free(key);
+				break;
+		}
+	}
+	return NULL;
 }
 
 /**
@@ -232,7 +373,7 @@ chunk_t openssl_asn1_str2chunk(const ASN1_STRING *asn1)
 	if (asn1)
 	{
 		return chunk_create((u_char*)ASN1_STRING_get0_data(asn1),
-							ASN1_STRING_length(asn1));
+							ASN1_STRING_get_length(asn1));
 	}
 	return chunk_empty;
 }
@@ -256,14 +397,18 @@ chunk_t openssl_asn1_int2chunk(const ASN1_INTEGER *asn1)
 /**
  * Convert a X509 name to a ID_DER_ASN1_DN identification_t
  */
-identification_t *openssl_x509_name2id(X509_NAME *name)
+identification_t *openssl_x509_name2id(const X509_NAME *name)
 {
 	if (name)
 	{
 		identification_t *id;
 		chunk_t chunk;
 
+#if OPENSSL_VERSION_NUMBER < 0x30000000L
+		chunk = openssl_i2chunk(X509_NAME, (X509_NAME*)name);
+#else
 		chunk = openssl_i2chunk(X509_NAME, name);
+#endif
 		if (chunk.len)
 		{
 			id = identification_create_from_encoding(ID_DER_ASN1_DN, chunk);
@@ -295,15 +440,21 @@ int openssl_asn1_known_oid(const ASN1_OBJECT *obj)
 time_t openssl_asn1_to_time(const ASN1_TIME *time)
 {
 	chunk_t chunk;
+	int type;
 
 	if (time)
 	{
 		chunk = openssl_asn1_str2chunk(time);
-		switch (time->type)
+#if OPENSSL_VERSION_NUMBER < 0x30000000L
+		type = ASN1_STRING_type((ASN1_TIME*)time);
+#else
+		type = ASN1_STRING_type(time);
+#endif
+		switch (type)
 		{
 			case V_ASN1_UTCTIME:
 			case V_ASN1_GENERALIZEDTIME:
-				return asn1_to_time(&chunk, time->type);
+				return asn1_to_time(&chunk, type);
 			default:
 				break;
 		}

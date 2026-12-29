@@ -30,11 +30,14 @@ exchange_tests_SOURCES = \
   suites/test_child_rekey.c \
   suites/test_ike_delete.c \
   suites/test_ike_mid_sync.c \
+  suites/test_ike_redirect.c \
   suites/test_ike_rekey.c \
   suites/test_childless.c \
+  suites/test_informational.c \
   utils/exchange_test_asserts.h utils/exchange_test_asserts.c \
   utils/exchange_test_helper.h utils/exchange_test_helper.c \
   utils/job_asserts.h \
+  utils/mock_eap.h utils/mock_eap.c \
   utils/mock_dh.h utils/mock_dh.c \
   utils/mock_ipsec.h utils/mock_ipsec.c \
   utils/mock_net.h utils/mock_net.c \

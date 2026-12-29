@@ -48,7 +48,8 @@ encoding/payloads/fragment_payload.c encoding/payloads/fragment_payload.h \
 kernel/kernel_interface.c kernel/kernel_interface.h \
 kernel/kernel_ipsec.c kernel/kernel_ipsec.h \
 kernel/kernel_net.c kernel/kernel_net.h \
-kernel/kernel_listener.h kernel/kernel_handler.c kernel/kernel_handler.h \
+kernel/kernel_listener.c kernel/kernel_listener.h \
+kernel/kernel_handler.c kernel/kernel_handler.h \
 network/receiver.c network/receiver.h network/sender.c network/sender.h \
 network/socket.c network/socket.h \
 network/socket_manager.c network/socket_manager.h \
@@ -291,13 +292,6 @@ if MONOLITHIC
 endif
 endif
 
-if USE_SMP
-  SUBDIRS += plugins/smp
-if MONOLITHIC
-  libcharon_la_LIBADD += plugins/smp/libstrongswan-smp.la
-endif
-endif
-
 if USE_SQL
   SUBDIRS += plugins/sql
 if MONOLITHIC
@@ -487,13 +481,6 @@ if MONOLITHIC
 endif
 endif
 
-if USE_TNC_IFMAP
-  SUBDIRS += plugins/tnc_ifmap
-if MONOLITHIC
-  libcharon_la_LIBADD += plugins/tnc_ifmap/libstrongswan-tnc-ifmap.la
-endif
-endif
-
 if USE_TNC_PDP
   SUBDIRS += plugins/tnc_pdp
 if MONOLITHIC
@@ -505,20 +492,6 @@ if USE_LIBTNCCS
 if MONOLITHIC
   # otherwise this library is linked to the respective plugins
   libcharon_la_LIBADD += $(top_builddir)/src/libtnccs/libtnccs.la
-endif
-endif
-
-if USE_MEDSRV
-  SUBDIRS += plugins/medsrv
-if MONOLITHIC
-  libcharon_la_LIBADD += plugins/medsrv/libstrongswan-medsrv.la
-endif
-endif
-
-if USE_MEDCLI
-  SUBDIRS += plugins/medcli
-if MONOLITHIC
-  libcharon_la_LIBADD += plugins/medcli/libstrongswan-medcli.la
 endif
 endif
 
@@ -540,13 +513,6 @@ if USE_P_CSCF
   SUBDIRS += plugins/p_cscf
 if MONOLITHIC
   libcharon_la_LIBADD += plugins/p_cscf/libstrongswan-p-cscf.la
-endif
-endif
-
-if USE_ANDROID_DNS
-  SUBDIRS += plugins/android_dns
-if MONOLITHIC
-  libcharon_la_LIBADD += plugins/android_dns/libstrongswan-android-dns.la
 endif
 endif
 
@@ -641,20 +607,6 @@ if MONOLITHIC
 endif
 endif
 
-if USE_LED
-  SUBDIRS += plugins/led
-if MONOLITHIC
-  libcharon_la_LIBADD += plugins/led/libstrongswan-led.la
-endif
-endif
-
-if USE_DUPLICHECK
-  SUBDIRS += plugins/duplicheck
-if MONOLITHIC
-  libcharon_la_LIBADD += plugins/duplicheck/libstrongswan-duplicheck.la
-endif
-endif
-
 if USE_COUPLING
   SUBDIRS += plugins/coupling
 if MONOLITHIC
@@ -666,13 +618,6 @@ if USE_RADATTR
   SUBDIRS += plugins/radattr
 if MONOLITHIC
   libcharon_la_LIBADD += plugins/radattr/libstrongswan-radattr.la
-endif
-endif
-
-if USE_UCI
-  SUBDIRS += plugins/uci
-if MONOLITHIC
-  libcharon_la_LIBADD += plugins/uci/libstrongswan-uci.la
 endif
 endif
 

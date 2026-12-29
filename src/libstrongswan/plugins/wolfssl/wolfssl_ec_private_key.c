@@ -1,4 +1,5 @@
 /*
+ * Copyright (C) 2019-2026 Tobias Brunner
  * Copyright (C) 2019 Sean Parkinson, wolfSSL Inc.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -29,7 +30,6 @@
 #include "wolfssl_util.h"
 
 #include <asn1/asn1.h>
-#include <asn1/oid.h>
 
 #include <utils/debug.h>
 
@@ -49,19 +49,9 @@ struct private_wolfssl_ec_private_key_t {
 	wolfssl_ec_private_key_t public;
 
 	/**
-	 * Key size
-	 */
-	int keysize;
-
-	/**
 	 * EC key object
 	 */
 	ecc_key ec;
-
-	/**
-	 * Random number generator
-	 */
-	WC_RNG rng;
 
 	/**
 	 * Reference count
@@ -79,25 +69,32 @@ static bool build_signature(private_wolfssl_ec_private_key_t *this,
 							chunk_t hash, chunk_t *signature)
 {
 	bool success = FALSE;
+	WC_RNG rng;
 	mp_int r, s;
 
+	if (wc_InitRng(&rng) != 0)
+	{
+		return FALSE;
+	}
 	if (mp_init(&r) != 0)
 	{
+		wc_FreeRng(&rng);
 		return FALSE;
 	}
 	if (mp_init(&s) != 0)
 	{
 		mp_free(&r);
+		wc_FreeRng(&rng);
 		return FALSE;
 	}
-	if (wc_ecc_sign_hash_ex(hash.ptr, hash.len, &this->rng, &this->ec, &r,
-							&s) == 0)
+	if (wc_ecc_sign_hash_ex(hash.ptr, hash.len, &rng, &this->ec, &r, &s) == 0)
 	{
 		success = wolfssl_mp_cat(this->ec.dp->size * 2, &r, &s, signature);
 	}
 
 	mp_free(&s);
 	mp_free(&r);
+	wc_FreeRng(&rng);
 	return success;
 }
 
@@ -135,14 +132,19 @@ static bool build_der_signature(private_wolfssl_ec_private_key_t *this,
 {
 	chunk_t dgst = chunk_empty;
 	bool success = FALSE;
+	WC_RNG rng;
 	word32 len;
 
+	if (wc_InitRng(&rng) != 0)
+	{
+		return FALSE;
+	}
 	if (wolfssl_hash_chunk(hash, data, &dgst))
 	{
 		*signature = chunk_alloc(wc_ecc_sig_size(&this->ec));
 		len = signature->len;
 		if (wc_ecc_sign_hash(dgst.ptr, dgst.len, signature->ptr, &len,
-							   &this->rng, &this->ec) == 0)
+							 &rng, &this->ec) == 0)
 		{
 			signature->len = len;
 			success = TRUE;
@@ -153,6 +155,7 @@ static bool build_der_signature(private_wolfssl_ec_private_key_t *this,
 		}
 	}
 	chunk_free(&dgst);
+	wc_FreeRng(&rng);
 	return success;
 }
 
@@ -216,7 +219,11 @@ METHOD(private_key_t, decrypt, bool,
 METHOD(private_key_t, get_keysize, int,
 	private_wolfssl_ec_private_key_t *this)
 {
-	return this->keysize;
+	if (this->ec.dp->id == ECC_SECP521R1)
+	{	/* special case this as there is no API to determine the size in bits */
+		return 521;
+	}
+	return wc_ecc_size(&this->ec) * 8;
 }
 
 METHOD(private_key_t, get_type, key_type_t,
@@ -306,7 +313,6 @@ METHOD(private_key_t, destroy, void,
 	if (ref_put(&this->ref))
 	{
 		lib->encoding->clear_cache(lib->encoding, &this->ec);
-		wc_FreeRng(&this->rng);
 		wc_ecc_free(&this->ec);
 		free(this);
 	}
@@ -339,9 +345,9 @@ static private_wolfssl_ec_private_key_t *create_empty(void)
 		.ref = 1,
 	);
 
-	if (wc_InitRng(&this->rng) < 0)
+	if (wc_ecc_init(&this->ec) != 0)
 	{
-		DBG1(DBG_LIB, "RNG init failed");
+		DBG1(DBG_LIB, "EC private key initialization failed");
 		free(this);
 		return NULL;
 	}
@@ -356,7 +362,9 @@ wolfssl_ec_private_key_t *wolfssl_ec_private_key_gen(key_type_t type,
 {
 	private_wolfssl_ec_private_key_t *this;
 	u_int key_size = 0;
-	ecc_curve_id curve_id;
+	chunk_t curve = chunk_empty;
+	ecc_curve_id curve_id = -1;
+	WC_RNG rng;
 
 	while (TRUE)
 	{
@@ -365,6 +373,9 @@ wolfssl_ec_private_key_t *wolfssl_ec_private_key_gen(key_type_t type,
 			case BUILD_KEY_SIZE:
 				key_size = va_arg(args, u_int);
 				continue;
+			case BUILD_ECDSA_CURVE:
+				curve = va_arg(args, chunk_t);
+				continue;
 			case BUILD_END:
 				break;
 			default:
@@ -372,7 +383,34 @@ wolfssl_ec_private_key_t *wolfssl_ec_private_key_gen(key_type_t type,
 		}
 		break;
 	}
-	if (!key_size)
+
+	if (curve.len)
+	{
+		if (asn1_unwrap(&curve, &curve) == ASN1_OID)
+		{
+			curve_id = wc_ecc_get_curve_id_from_oid(curve.ptr, curve.len);
+		}
+	}
+	else if (key_size)
+	{
+		switch (key_size)
+		{
+			case 256:
+				curve_id = ECC_SECP256R1;
+				break;
+			case 384:
+				curve_id = ECC_SECP384R1;
+				break;
+			case 521:
+				curve_id = ECC_SECP521R1;
+				break;
+			default:
+				DBG1(DBG_LIB, "EC private key size %d not supported", key_size);
+				break;
+		}
+	}
+
+	if (curve_id < 0)
 	{
 		return NULL;
 	}
@@ -381,32 +419,20 @@ wolfssl_ec_private_key_t *wolfssl_ec_private_key_gen(key_type_t type,
 	{
 		return NULL;
 	}
-
-	this->keysize = key_size;
-	switch (key_size)
+	if (wc_InitRng(&rng) != 0)
 	{
-		case 256:
-			curve_id = ECC_SECP256R1;
-			break;
-		case 384:
-			curve_id = ECC_SECP384R1;
-			break;
-		case 521:
-			curve_id = ECC_SECP521R1;
-			break;
-		default:
-			DBG1(DBG_LIB, "EC private key size %d not supported", key_size);
-			destroy(this);
-			return NULL;
-	}
-
-	if (wc_ecc_make_key_ex(&this->rng, (key_size + 7) / 8, &this->ec,
-						   curve_id) < 0)
-	{
-		DBG1(DBG_LIB, "EC private key generation failed");
 		destroy(this);
 		return NULL;
 	}
+	if (wc_ecc_make_key_ex(&rng, wc_ecc_get_curve_size_from_id(curve_id),
+						   &this->ec, curve_id) < 0)
+	{
+		DBG1(DBG_LIB, "EC private key generation failed");
+		destroy(this);
+		wc_FreeRng(&rng);
+		return NULL;
+	}
+	wc_FreeRng(&rng);
 	return &this->public;
 }
 
@@ -419,7 +445,8 @@ wolfssl_ec_private_key_t *wolfssl_ec_private_key_load(key_type_t type,
 	private_wolfssl_ec_private_key_t *this;
 	chunk_t params = chunk_empty, key = chunk_empty;
 	word32 idx;
-	int oid = OID_UNKNOWN;
+	ecc_curve_id oid = -1;
+	WC_RNG rng;
 
 	while (TRUE)
 	{
@@ -455,53 +482,31 @@ wolfssl_ec_private_key_t *wolfssl_ec_private_key_load(key_type_t type,
 		destroy(this);
 		return NULL;
 	}
-	switch (this->ec.dp->id)
+	if (wc_InitRng(&rng) != 0)
 	{
-		case ECC_SECP256R1:
-			this->keysize = 256;
-			break;
-		case ECC_SECP384R1:
-			this->keysize = 384;
-			break;
-		case ECC_SECP521R1:
-			this->keysize = 521;
-			break;
-		default:
-			break;
+		destroy(this);
+		return NULL;
 	}
-
+	if (this->ec.type == ECC_PRIVATEKEY_ONLY &&
+		wc_ecc_make_pub_ex(&this->ec, NULL, &rng) != 0)
+	{
+		destroy(this);
+		wc_FreeRng(&rng);
+		return NULL;
+	}
+	wc_FreeRng(&rng);
 	if (params.ptr)
 	{
 		/* if ECParameters is passed, ensure we guessed correctly */
 		if (asn1_unwrap(&params, &params) == ASN1_OID)
 		{
-			oid = asn1_known_oid(params);
-			switch (oid)
+			oid = wc_ecc_get_curve_id_from_oid(params.ptr, params.len);
+			if (this->ec.dp->id != oid)
 			{
-				case OID_PRIME256V1:
-					if (this->ec.dp->id != ECC_SECP256R1)
-					{
-						oid = OID_UNKNOWN;
-					}
-					break;
-				case OID_SECT384R1:
-					if (this->ec.dp->id != ECC_SECP384R1)
-					{
-						oid = OID_UNKNOWN;
-					}
-					break;
-				case OID_SECT521R1:
-					if (this->ec.dp->id != ECC_SECP521R1)
-					{
-						oid = OID_UNKNOWN;
-					}
-					break;
-				default:
-					oid = OID_UNKNOWN;
-					break;
+				oid = -1;
 			}
 		}
-		if (oid == OID_UNKNOWN)
+		if (oid == -1)
 		{
 			DBG1(DBG_LIB, "parameters do not match private key data");
 			destroy(this);
