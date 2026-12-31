@@ -31,7 +31,10 @@ Build-Depends: bison,
                pkgconf,
                po-debconf,
                systemd-dev [linux-any],
-               tzdata
+               tzdata,
+               dh-sequence-python3,
+               python3-all,
+               python3-setuptools,
 Homepage: http://www.strongswan.org
 XS-Pexip-Upstream: http://deb.debian.org/debian/ forky
 
@@ -320,3 +323,9 @@ Description: strongSwan IPsec client, systemd support
  Linux kernel and uses the IKEv2 protocol to establish connections.
  .
  This package contains the charon-systemd files.
+
+Package: python3-vici
+Architecture: all
+Depends: ${misc:Depends}, ${python3:Depends}
+Description: strongSwan VICI python client
+ Native Python client library for controlling charon over VICI.

@@ -3,6 +3,9 @@ export DEB_LDFLAGS_MAINT_APPEND=-Wl,-O1
 #export DEB_LDFLAGS_MAINT_APPEND=-Wl,--as-needed -Wl,-O1 -Wl,-z,defs
 export DEB_BUILD_MAINT_OPTIONS=hardening=+all
 
+export PYBUILD_NAME=vici
+VICI_PY := src/libcharon/plugins/vici/python
+
 CONFIGUREARGS := --libdir=/usr/lib --libexecdir=/usr/lib \
 		--with-piddir=/run/strongswan \
 		--enable-addrblock \
@@ -59,6 +62,7 @@ CONFIGUREARGS := --libdir=/usr/lib --libexecdir=/usr/lib \
 
 # get the various DEB_BUILD/DEB_HOST variables
 include /usr/share/dpkg/architecture.mk
+include /usr/share/dpkg/pkg-info.mk
 
 # AESNI and RdRand are only usable on i386 and amd64
 ifeq ($(DEB_HOST_ARCH_CPU),i386)
@@ -90,6 +94,12 @@ endif
 
 deb_systemdsystemunitdir = $(shell pkg-config --variable=systemdsystemunitdir systemd | sed s,^/,,)
 
+override_dh_auto_build:
+	dh_auto_build
+	sed 's/@EGG_VERSION@/$(DEB_VERSION_UPSTREAM)/' $(VICI_PY)/setup.py.in > $(VICI_PY)/setup.py
+	pybuild --dir $(VICI_PY) --configure
+	pybuild --dir $(VICI_PY) --build
+
 override_dh_auto_configure:
 	dh_auto_configure -- $(CONFIGUREARGS)
 
@@ -106,9 +116,15 @@ override_dh_auto_clean:
 	# just in case something went wrong
 	rm -f $(CURDIR)/debian/ipsec.secrets
 
+	# Clean python vici build
+	rm -rf $(VICI_PY)/setup.py $(VICI_PY)/*.egg-info $(VICI_PY)/build .pybuild
+
 	# and make sure that template are up-to-date
 	debconf-updatepo
 
+override_dh_auto_install:
+	dh_auto_install
+	pybuild --dir $(VICI_PY) --install --dest-dir $(CURDIR)/debian/python3-vici
 
 override_dh_install-arch:
 	# remove all .la files

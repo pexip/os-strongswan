@@ -1,0 +1,12 @@
+python3-vici: fix default UDS socket path
+--- strongswan.orig/src/libcharon/plugins/vici/python/vici/session.py
++++ strongswan/src/libcharon/plugins/vici/python/vici/session.py
+@@ -32,7 +32,7 @@ class Session(CommandWrappers, object):
+                 sock.connect(('127.0.0.1', 4502))
+             else:
+                 sock = socket.socket(socket.AF_UNIX)
+-                sock.connect("/var/run/charon.vici")
++                sock.connect("/run/strongswan/charon.vici")
+         self.transport = Transport(sock)
+ 
+     def _communicate(self, packet):
